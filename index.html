@@ -728,8 +728,10 @@ function abrirImportar(){
     }
     try{
       const todos=leerRevolut($("#iTxt").value);
+      // Se salta lo que ya esté: mismo id, o mismo día e importe en euros apuntado a mano como tarjeta
       const ya=new Set(S.gastos.map(g=>g.id));
-      pendientes=todos.filter(g=>!ya.has(g.id));
+      const igual=g=>S.gastos.some(x=>x.metodo==="tarjeta"&&x.fecha===g.fecha&&Math.abs(x.eur-g.eur)<0.015);
+      pendientes=todos.filter(g=>!ya.has(g.id)&&!igual(g));
       const dup=todos.length-pendientes.length;
       $("#iPrev").innerHTML = `<div class="card" style="background:var(--fondo)"><b>${pendientes.length} pagos nuevos</b> · ${eur(suma(pendientes))}${dup?`<br><small style="color:var(--gris)">${dup} ya estaban y se saltan</small>`:""}
         <div class="lista" style="margin-top:8px;max-height:220px;overflow:auto">${pendientes.slice(0,50).map(itemHTML).join("")}</div></div>`;
