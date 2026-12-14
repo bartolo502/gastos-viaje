@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Gastos viaje">
+<title>Gastos del viaje</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-512.png">
+<script src="config.js"></script>
+<style>
+  :root{
+    --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
+    --fondo:#f4f6f5; --blanco:#fff; --texto:#17211e; --gris:#6b7773; --linea:#e3e8e6;
+    --rojo:#d64545; --naranja:#e8890c; --sombra:0 6px 24px rgba(16,40,34,.10);
+    --r:18px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--fondo);color:var(--texto);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;border:0;background:none}
+  .oculto{display:none!important}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* Cabecera */
+  header{background:linear-gradient(160deg,#0f766e,#0d9488 60%,#14b8a6);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 22px;border-radius:0 0 26px 26px}
+  .fila-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .titulo{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
+  .chip-sync{font-size:12px;background:rgba(255,255,255,.18);padding:4px 10px;border-radius:99px;white-space:nowrap}
+  .total-grande{margin-top:14px}
+  .total-grande small{opacity:.85;font-size:13px}
+  .total-grande .cifra{font-size:40px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+  .kpi{background:rgba(255,255,255,.14);border-radius:14px;padding:9px 10px}
+  .kpi small{display:block;font-size:11.5px;opacity:.85}
+  .kpi b{font-size:16px}
+  .barra-pres{margin-top:12px;height:8px;background:rgba(255,255,255,.22);border-radius:99px;overflow:hidden}
+  .barra-pres i{display:block;height:100%;background:#fff;border-radius:99px;transition:width .3s}
+  .barra-pres.pasado i{background:#ffd6d6}
+  .txt-pres{font-size:12.5px;opacity:.92;margin-top:5px}
+
+  main{padding:14px 14px calc(env(safe-area-inset-bottom) + 150px);max-width:640px;margin:0 auto}
+  .aviso{background:#fff7e0;border:1px solid #f3d98a;color:#6b5100;border-radius:14px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+
+  /* Días y gastos */
+  .dia{margin-bottom:14px}
+  .dia-cab{display:flex;justify-content:space-between;align-items:baseline;padding:6px 6px 6px}
+  .dia-cab b{font-size:15px;text-transform:capitalize}
+  .dia-cab span{font-size:14px;color:var(--gris)}
+  .dia-cab span b{color:var(--texto);text-transform:none}
+  .lista{background:var(--blanco);border-radius:var(--r);box-shadow:0 1px 2px rgba(0,0,0,.04);overflow:hidden}
+  .item{display:flex;align-items:center;gap:12px;padding:11px 14px;width:100%;text-align:left;border-top:1px solid var(--linea)}
+  .item:first-child{border-top:0}
+  .item:active{background:#f3f7f6}
+  .ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;flex:none}
+  .item .med{flex:1;min-width:0}
+  .item .med b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .med small{color:var(--gris);font-size:12.5px}
+  .item .der{text-align:right;flex:none}
+  .item .der b{display:block;font-size:15px}
+  .item .der small{color:var(--gris);font-size:12.5px}
+  .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:6px;background:#eef1ff;color:#3b5bdb;margin-left:4px;vertical-align:1px}
+  .vacio{text-align:center;color:var(--gris);padding:40px 20px}
+  .vacio .gr{font-size:46px}
+
+  /* Barra inferior */
+  nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--linea);display:flex;padding:6px 6px calc(env(safe-area-inset-bottom) + 6px);z-index:5}
+  nav.tabs button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;color:var(--gris);padding:4px 0}
+  nav.tabs button .e{font-size:21px;filter:grayscale(1);opacity:.7}
+  nav.tabs button.activa{color:var(--verde);font-weight:700}
+  nav.tabs button.activa .e{filter:none;opacity:1}
+  #fab{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom) + 76px);width:62px;height:62px;border-radius:20px;background:var(--verde);color:#fff;font-size:34px;box-shadow:0 8px 24px rgba(15,118,110,.4);z-index:6;line-height:1}
+  #fab:active{transform:scale(.95)}
+
+  /* Tarjetas genéricas */
+  .card{background:var(--blanco);border-radius:var(--r);padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .card h3{margin:0 0 10px;font-size:16px}
+  .card p{margin:6px 0;color:var(--gris);font-size:14px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:14px;font-weight:600;background:var(--verde-2);color:var(--verde)}
+  .btn.prim{background:var(--verde);color:#fff}
+  .btn.peligro{background:#fdecec;color:var(--rojo)}
+  .btn.full{width:100%}
+  .fila-btn{display:flex;gap:8px;flex-wrap:wrap}
+  .fila-btn .btn{flex:1}
+  .barras .b{margin:9px 0}
+  .barras .b .l{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+  .barras .b .t{height:10px;background:#eef2f1;border-radius:99px;overflow:hidden}
+  .barras .b .t i{display:block;height:100%;border-radius:99px}
+  .dias-graf{display:flex;align-items:flex-end;gap:4px;height:130px;padding-top:8px;overflow-x:auto}
+  .dias-graf .col{flex:1 0 26px;max-width:46px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+  .dias-graf .col i{display:block;width:100%;border-radius:6px 6px 3px 3px;background:var(--verde-3);min-height:2px}
+  .dias-graf .col i.t{background:#7c8cf8}
+  .dias-graf .col small{font-size:10.5px;color:var(--gris)}
+  .leyenda{display:flex;gap:14px;font-size:12.5px;color:var(--gris);margin-top:8px}
+  .leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mini{background:var(--fondo);border-radius:14px;padding:10px 12px}
+  .mini small{display:block;color:var(--gris);font-size:12.5px}
+  .mini b{font-size:18px}
+
+  /* Hoja inferior */
+  .velo{position:fixed;inset:0;background:rgba(10,25,20,.4);z-index:10;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
+  @keyframes fade{from{opacity:0}}
+  @keyframes sube{from{transform:translateY(40px);opacity:.5}}
+  .hoja{background:var(--blanco);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:10px 18px calc(env(safe-area-inset-bottom) + 18px);max-height:94vh;overflow:auto;animation:sube .2s}
+  .asa{width:42px;height:5px;background:#d5dcda;border-radius:9px;margin:2px auto 10px}
+  .hoja h2{margin:0 0 12px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+  .hoja h2 button{font-size:15px;color:var(--gris);font-weight:500}
+  .monedas{display:flex;background:#eef2f1;border-radius:12px;padding:3px;gap:3px}
+  .monedas button{flex:1;padding:7px 0;border-radius:10px;font-weight:600;font-size:14px;color:var(--gris)}
+  .monedas button.activa{background:#fff;color:var(--texto);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+  .importe{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:16px 0 2px}
+  .importe input{border:0;outline:0;text-align:right;font-size:42px;font-weight:800;width:2ch;max-width:78%;min-width:0;background:transparent;letter-spacing:-.5px}
+  .importe .sim{font-size:26px;font-weight:700;color:var(--gris)}
+  .equiv{text-align:center;color:var(--verde);font-weight:700;font-size:17px;min-height:24px}
+  .atajos{display:flex;gap:6px;justify-content:center;margin:10px 0 14px;flex-wrap:wrap}
+  .atajos button{background:#eef2f1;border-radius:10px;padding:6px 11px;font-size:13.5px;font-weight:600}
+  .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+  .cats button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px;border-radius:14px;font-size:11.5px;border:2px solid transparent;background:#f6f8f7}
+  .cats button .e{font-size:22px}
+  .cats button.activa{border-color:var(--verde);background:var(--verde-2);font-weight:700}
+  .campo{margin-bottom:12px}
+  .campo label{display:block;font-size:13px;color:var(--gris);margin-bottom:5px;font-weight:600}
+  .campo input,.campo select,.campo textarea{width:100%;padding:12px 13px;border:1.5px solid var(--linea);border-radius:13px;background:#fff;outline:0;font-size:16px}
+  .campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--verde)}
+  .campo textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+  .dos-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .pago{display:flex;gap:8px}
+  .pago button{flex:1;padding:11px 6px;border-radius:13px;border:1.5px solid var(--linea);font-weight:600;font-size:14px}
+  .pago button.activa{border-color:var(--verde);background:var(--verde-2);color:var(--verde)}
+  .nota-tasa{font-size:12.5px;color:var(--gris);text-align:center;margin-top:10px}
+
+  .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 150px);transform:translateX(-50%);background:#17211e;color:#fff;padding:11px 16px;border-radius:14px;font-size:14px;z-index:30;box-shadow:var(--sombra);display:flex;gap:14px;align-items:center;white-space:nowrap}
+  .toast button{color:#5eead4;font-weight:700}
+
+  /* Login */
+  #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(160deg,#0f766e,#14b8a6)}
+  #login .card{max-width:360px;width:100%;text-align:center;padding:28px 22px}
+  #login h1{margin:8px 0 6px;font-size:22px}
+  .err{color:var(--rojo);font-size:14px;min-height:20px;margin-top:10px}
+  .filtro{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+  .filtro button{background:#fff;border:1.5px solid var(--linea);border-radius:99px;padding:6px 12px;font-size:13.5px;white-space:nowrap}
+  .filtro button.activa{background:var(--verde);border-color:var(--verde);color:#fff;font-weight:600}
+</style>
+</head>
+<body>
+
+<div id="login" class="oculto">
+  <div class="card">
+    <div style="font-size:48px">🧳</div>
+    <h1 class="nombreViaje">Gastos del viaje</h1>
+    <p>Entrad con el usuario y la contraseña del viaje.</p>
+    <form id="formLogin" style="text-align:left;margin-top:14px">
+      <div class="campo"><label for="lUser">Usuario</label><input id="lUser" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></div>
+      <div class="campo"><label for="lPass">Contraseña</label><input id="lPass" type="password" autocomplete="current-password" required></div>
+      <button class="btn prim full" id="btnEntrar" type="submit" style="padding:14px">Entrar</button>
+    </form>
+    <div class="err" id="errLogin"></div>
+  </div>
+</div>
+
+<div id="app" class="oculto">
+  <header>
+    <div class="fila-top">
+      <div class="titulo">🧳 <span class="nombreViaje">Gastos del viaje</span></div>
+      <div class="chip-sync" id="chipSync">…</div>
+    </div>
+    <div class="total-grande">
+      <small id="lblTotal">Total del viaje</small>
+      <div class="cifra num" id="totalEur">0 €</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><small>Hoy</small><b class="num" id="kHoy">0 €</b></div>
+      <div class="kpi"><small>Media / día</small><b class="num" id="kMedia">0 €</b></div>
+      <div class="kpi"><small>Días</small><b class="num" id="kDias">0</b></div>
+    </div>
+    <div id="presWrap" class="oculto">
+      <div class="barra-pres" id="barraPres"><i></i></div>
+      <div class="txt-pres" id="txtPres"></div>
+    </div>
+  </header>
+
+  <main id="vista"></main>
+
+  <button id="fab" aria-label="Añadir gasto">+</button>
+  <nav class="tabs">
+    <button data-tab="efectivo" class="activa"><span class="e">💵</span>Efectivo</button>
+    <button data-tab="tarjeta"><span class="e">💳</span>Tarjeta / móvil</button>
+    <button data-tab="resumen"><span class="e">📊</span>Resumen</button>
+    <button data-tab="ajustes"><span class="e">⚙️</span>Ajustes</button>
+  </nav>
+</div>
+
+<script type="module">
+const CFG = Object.assign({ NOMBRE:"Vietnam y Tailandia", VIAJE:"viaje", INICIO:"", FIN:"" }, window.GASTOS_CONFIG || {});
+const $ = s => document.querySelector(s);
+// El usuario se convierte en un correo interno para Firebase (usuario@gastos.local)
+const aEmail = u => { u=String(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${u}@${CFG.DOMINIO_USUARIO||"gastos.local"}`; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch{ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} }
+};
+
+/* =========================================================
+   CATEGORÍAS Y MONEDAS
+   ========================================================= */
+const CATS = [
+  { id:"comida",      n:"Comida",       e:"🍜", c:"#f97316" },
+  { id:"cafe",        n:"Café y bebida",e:"☕", c:"#a16207" },
+  { id:"transporte",  n:"Transporte",   e:"🛵", c:"#2563eb" },
+  { id:"alojamiento", n:"Alojamiento",  e:"🏨", c:"#7c3aed" },
+  { id:"actividades", n:"Actividades",  e:"🎟️", c:"#db2777" },
+  { id:"compras",     n:"Compras",      e:"🛍️", c:"#0891b2" },
+  { id:"masajes",     n:"Masajes",      e:"💆", c:"#16a34a" },
+  { id:"otros",       n:"Otros",        e:"📦", c:"#64748b" }
+];
+const cat = id => CATS.find(c=>c.id===id) || CATS[CATS.length-1];
+const MONEDAS = {
+  VND:{ sim:"₫", dec:0, atajos:[["+10k",10000],["+50k",50000],["+100k",100000],["+500k",500000]] },
+  THB:{ sim:"฿", dec:2, atajos:[["+20",20],["+50",50],["+100",100],["+500",500]] },
+  EUR:{ sim:"€", dec:2, atajos:[["+1",1],["+5",5],["+10",10],["+50",50]] }
+};
+const TASAS_RESPALDO = { VND:28140, THB:36.7, EUR:1 }; // unidades por 1 €, diciembre 2026
+
+const nf = (n,d=0) => new Intl.NumberFormat("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d}).format(n||0);
+const eur = n => { const a=Math.abs(n); return nf(n, a>=1000?0:2) + " €"; };
+const eurCorto = n => nf(n, Math.abs(n)>=100?0:2) + " €";
+const enMoneda = (n,m) => m==="VND" ? nf(n,0)+" ₫" : m==="THB" ? nf(n,n%1?2:0)+" ฿" : nf(n,2)+" €";
+
+/* =========================================================
+   FECHAS (fecha local del móvil: en Vietnam y Tailandia es UTC+7)
+   ========================================================= */
+const hoy = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const aUTC = f => { const [y,m,d]=f.split("-").map(Number); return new Date(Date.UTC(y,m-1,d)); };
+const sumarDias = (f,n) => { const d=aUTC(f); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const difDias = (a,b) => Math.round((aUTC(b)-aUTC(a))/864e5);
+const MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const fDia = f => { const d=aUTC(f); const h=hoy(); const pre = f===h?"Hoy · ":f===sumarDias(h,-1)?"Ayer · ":""; return `${pre}${DIAS[d.getUTCDay()]} ${d.getUTCDate()} ${MESES[d.getUTCMonth()]}`; };
+
+/* =========================================================
+   TIPO DE CAMBIO — API gratuita sin clave, con respaldo guardado
+   ========================================================= */
+let TASAS = LS.get("gv_tasas", { ...TASAS_RESPALDO, fecha:"", fuente:"respaldo" });
+async function actualizarTasas(){
+  const fuentes = [
+    async()=>{ const j=await (await fetch("https://open.er-api.com/v6/latest/EUR")).json(); if(j.result!=="success") throw 0; return { VND:j.rates.VND, THB:j.rates.THB, fecha:new Date(j.time_last_update_unix*1000).toISOString().slice(0,10), fuente:"ExchangeRate-API" }; },
+    async()=>{ const j=await (await fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json")).json(); return { VND:j.eur.vnd, THB:j.eur.thb, fecha:j.date, fuente:"Currency API" }; },
+    async()=>{ const j=await (await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=THB")).json(); return { VND:TASAS.VND, THB:j.rates.THB, fecha:j.date, fuente:"Frankfurter" }; }
+  ];
+  for(const f of fuentes){
+    try{ const t=await f(); if(t.VND>1000 && t.THB>1){ TASAS={...t,EUR:1}; LS.set("gv_tasas",TASAS); pintarCabecera(); return; } }catch{}
+  }
+}
+const tasaDe = m => m==="EUR" ? 1 : (+TASAS[m] || TASAS_RESPALDO[m]);
+
+/* =========================================================
+   DATOS — Firebase (en la nube, con usuario y contraseña, y sin conexión)
+   o, mientras no esté configurado, solo en este móvil.
+   Cada gasto: { id, fecha, importe, moneda, tasa, eur, cat, nota, metodo, origen, editado }
+   metodo: "efectivo" | "tarjeta"   origen: "manual" | "revolut" | "claude"
+   ========================================================= */
+const FB_CFG = CFG.FIREBASE || {};
+const MODO_LOCAL = !FB_CFG.apiKey || !FB_CFG.projectId;
+const FB_VER = "12.19.0", FB_URL = n => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${n}.js`;
+let F=null, auth=null, db=null;
+const S = { gastos:[], tab:"efectivo", filtroCat:"", sync:"" };
+const nuevoId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const limpia = g => ({ id:g.id, fecha:g.fecha, importe:+g.importe||0, moneda:g.moneda||"VND", tasa:+g.tasa||tasaDe(g.moneda||"VND"),
+  eur: g.eur!=null && g.eur!=="" ? +g.eur : (+g.importe||0)/(+g.tasa||tasaDe(g.moneda||"VND")),
+  cat:g.cat||"otros", nota:g.nota||"", metodo:g.metodo==="tarjeta"?"tarjeta":"efectivo", origen:g.origen||"manual", ref:g.ref||"", editado:+g.editado||0 });
+const esperar = ms => new Promise(r=>setTimeout(r,ms));
+
+const Local = {
+  leer(){ return LS.get("gv_gastos",[]); },
+  guardar(a){ LS.set("gv_gastos",a); },
+  async poner(g){ const a=this.leer().filter(x=>x.id!==g.id); a.push(g); this.guardar(a); S.gastos=a.map(limpia); pintar(); },
+  async quitar(id){ const a=this.leer().filter(x=>x.id!==id); this.guardar(a); S.gastos=a.map(limpia); pintar(); },
+  async varios(lista){ const a=this.leer(); const ids=new Set(lista.map(g=>g.id)); const b=a.filter(x=>!ids.has(x.id)).concat(lista); this.guardar(b); S.gastos=b.map(limpia); pintar(); },
+  escuchar(){ S.gastos=this.leer().map(limpia); S.sync="local"; pintar(); }
+};
+const Nube = {
+  col(){ return F.collection(db,"viajes",CFG.VIAJE,"gastos"); },
+  // Firestore guarda al momento en el móvil y sube cuando hay conexión: no esperamos a la red.
+  _w(p){ p.catch(e=>{ console.error(e); toast("⚠️ Un cambio no se pudo guardar en la nube"); }); return Promise.race([p,esperar(800)]); },
+  async poner(g){ const {id,...r}=g; await this._w(F.setDoc(F.doc(this.col(),id),r)); },
+  async quitar(id){ await this._w(F.deleteDoc(F.doc(this.col(),id))); },
+  async varios(lista){
+    for(let i=0;i<lista.length;i+=400){ const b=F.writeBatch(db); lista.slice(i,i+400).forEach(g=>{ const {id,...r}=g; b.set(F.doc(this.col(),id),r); }); await this._w(b.commit()); }
+  },
+  escuchar(){
+    F.onSnapshot(this.col(),{includeMetadataChanges:true}, snap=>{
+      S.gastos = snap.docs.map(d=>limpia({id:d.id,...d.data()}));
+      S.sync = snap.metadata.hasPendingWrites ? "pendiente" : snap.metadata.fromCache ? "cache" : "ok";
+      pintar();
+    }, err=>{ console.error(err); S.sync="error"; pintarCabecera();
+      if(err.code==="permission-denied") toast("Esta cuenta no tiene acceso a los gastos"); });
+  }
+};
+const Datos = () => MODO_LOCAL ? Local : Nube;
+const guardarGasto = g => { g.editado=Date.now(); return Datos().poner(limpia(g)); };
+const borrarGasto = id => Datos().quitar(id);
+
+/* =========================================================
+   CÁLCULOS
+   ========================================================= */
+const suma = a => a.reduce((s,g)=>s+g.eur,0);
+const porDia = a => { const m={}; a.forEach(g=>(m[g.fecha] ||= []).push(g)); return Object.entries(m).sort((x,y)=>y[0].localeCompare(x[0])); };
+function diasViaje(){
+  const fechas = S.gastos.map(g=>g.fecha).sort();
+  const ini = CFG.INICIO || AJ.inicio || fechas[0] || hoy();
+  let fin = hoy(); if(CFG.FIN && CFG.FIN<fin) fin=CFG.FIN; if(fechas.length && fechas[fechas.length-1]>fin) fin=fechas[fechas.length-1];
+  return Math.max(1, difDias(ini,fin)+1);
+}
+let AJ = LS.get("gv_ajustes", { presupuesto:0, inicio:"" });
+
+/* =========================================================
+   PINTAR
+   ========================================================= */
+function pintarCabecera(){
+  const total=suma(S.gastos), dHoy=suma(S.gastos.filter(g=>g.fecha===hoy())), dias=diasViaje();
+  $("#totalEur").textContent=eur(total);
+  $("#kHoy").textContent=eurCorto(dHoy);
+  $("#kMedia").textContent=eurCorto(total/dias);
+  $("#kDias").textContent=dias;
+  const p=+AJ.presupuesto||0;
+  $("#presWrap").classList.toggle("oculto",!p);
+  if(p){
+    const pct=Math.min(100,dHoy/p*100), queda=p-dHoy;
+    $("#barraPres").classList.toggle("pasado",queda<0);
+    $("#barraPres i").style.width=pct+"%";
+    $("#txtPres").textContent = queda>=0 ? `Hoy te quedan ${eurCorto(queda)} de ${eurCorto(p)} (≈ ${nf(queda*tasaDe("VND"),0)} ₫)` : `Hoy te has pasado ${eurCorto(-queda)} del presupuesto de ${eurCorto(p)}`;
+  }
+  const txt = { local:"📱 Solo en este móvil", ok:"☁️ Guardado", cache:"📴 Sin conexión", pendiente:"⏳ Subiendo…", error:"⚠️ Error de nube" }[S.sync] || "…";
+  $("#chipSync").textContent=txt;
+}
+
+function itemHTML(g){
+  const c=cat(g.cat);
+  const sub = g.moneda!=="EUR" ? enMoneda(g.importe,g.moneda) : (g.metodo==="tarjeta"?"Tarjeta":"");
+  const etiq = g.origen==="revolut" ? '<span class="tag">Revolut</span>' : "";
+  return `<button class="item" data-id="${esc(g.id)}">
+    <span class="ico" style="background:${c.c}1f">${c.e}</span>
+    <span class="med"><b>${esc(g.nota||c.n)}${etiq}</b><small>${esc(c.n)}</small></span>
+    <span class="der num"><b>${eurCorto(g.eur)}</b><small>${esc(sub)}</small></span>
+  </button>`;
+}
+function listaPorDias(lista, vacioHTML){
+  if(!lista.length) return vacioHTML;
+  return porDia(lista).map(([f,gs])=>{
+    gs.sort((a,b)=>b.editado-a.editado);
+    const vnd = gs.filter(g=>g.moneda==="VND").reduce((s,g)=>s+g.importe,0);
+    return `<section class="dia"><div class="dia-cab"><b>${fDia(f)}</b><span>${vnd?nf(vnd,0)+" ₫ · ":""}<b class="num">${eur(suma(gs))}</b></span></div>
+      <div class="lista">${gs.map(itemHTML).join("")}</div></section>`;
+  }).join("");
+}
+function filtroHTML(lista){
+  const usadas = CATS.filter(c=>lista.some(g=>g.cat===c.id));
+  if(usadas.length<2) return "";
+  return `<div class="filtro"><button data-fcat="" class="${S.filtroCat?"":"activa"}">Todas</button>${usadas.map(c=>`<button data-fcat="${c.id}" class="${S.filtroCat===c.id?"activa":""}">${c.e} ${c.n}</button>`).join("")}</div>`;
+}
+
+function pintar(){
+  pintarCabecera();
+  document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("activa",b.dataset.tab===S.tab));
+  $("#fab").classList.toggle("oculto", S.tab==="ajustes" || S.tab==="resumen");
+  const v=$("#vista");
+  const aviso = MODO_LOCAL ? `<div class="aviso">📱 De momento los gastos se guardan solo en este móvil. En cuanto se conecte la nube se suben solos.</div>` : "";
+  if(S.tab==="efectivo"){
+    const base=S.gastos.filter(g=>g.metodo==="efectivo");
+    const lista=base.filter(g=>!S.filtroCat||g.cat===S.filtroCat);
+    v.innerHTML = aviso + filtroHTML(base) + listaPorDias(lista, `<div class="vacio"><div class="gr">💵</div><p><b>Aún no hay gastos en efectivo</b></p><p>Pulsa <b>+</b> y apunta lo que pagáis en dongs. Se pasa solo a euros.</p></div>`);
+  } else if(S.tab==="tarjeta"){
+    const lista=S.gastos.filter(g=>g.metodo==="tarjeta");
+    v.innerHTML = aviso + `<div class="card"><h3>💳 Pagado con tarjeta o móvil</h3>
+      <p>Revolut, Grab y todo lo que no sea efectivo. Total: <b class="num">${eur(suma(lista))}</b></p>
+      <div class="fila-btn" style="margin-top:10px"><button class="btn" id="bImportar">⬆️ Importar de Revolut</button><button class="btn" id="bNuevaT">+ Añadir pago</button></div></div>`
+      + listaPorDias(lista, `<div class="vacio"><div class="gr">💳</div><p>Aquí irán los pagos con Revolut y Grab.</p><p>Puedes importar el extracto de Revolut (CSV) o añadirlos a mano.</p></div>`);
+    $("#bImportar").onclick=abrirImportar;
+    $("#bNuevaT").onclick=()=>abrirGasto(null,{metodo:"tarjeta",moneda:"EUR"});
+  } else if(S.tab==="resumen"){
+    v.innerHTML = resumenHTML();
+  } else {
+    v.innerHTML = ajustesHTML(); conectarAjustes();
+  }
+}
+
+function resumenHTML(){
+  const a=S.gastos; if(!a.length) return `<div class="vacio"><div class="gr">📊</div><p>Cuando apuntéis gastos verás aquí el resumen.</p></div>`;
+  const tot=suma(a), ef=suma(a.filter(g=>g.metodo==="efectivo")), ta=tot-ef, dias=diasViaje();
+  const porCat = CATS.map(c=>({c,t:suma(a.filter(g=>g.cat===c.id))})).filter(x=>x.t>0).sort((x,y)=>y.t-x.t);
+  const max = porCat[0]?.t||1;
+  const fechas=[...new Set(a.map(g=>g.fecha))].sort();
+  const ini=fechas[0], fin=fechas[fechas.length-1]>hoy()?fechas[fechas.length-1]:hoy();
+  const cols=[]; for(let f=ini; f<=fin && cols.length<120; f=sumarDias(f,1)) cols.push(f);
+  const dEf = f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="efectivo")), dTa=f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="tarjeta"));
+  const maxD = Math.max(1,...cols.map(f=>dEf(f)+dTa(f)));
+  const caro = porDia(a).map(([f,gs])=>[f,suma(gs)]).sort((x,y)=>y[1]-x[1])[0];
+  return `<div class="card"><h3>Visión general</h3><div class="dos">
+      <div class="mini"><small>💵 Efectivo</small><b class="num">${eur(ef)}</b></div>
+      <div class="mini"><small>💳 Tarjeta / móvil</small><b class="num">${eur(ta)}</b></div>
+      <div class="mini"><small>Media por día</small><b class="num">${eur(tot/dias)}</b></div>
+      <div class="mini"><small>Día más caro</small><b class="num">${caro?eurCorto(caro[1]):"—"}</b><small>${caro?fDia(caro[0]):""}</small></div>
+    </div></div>
+    <div class="card"><h3>Por día</h3><div class="dias-graf">${cols.map(f=>{ const e=dEf(f), t=dTa(f); const d=aUTC(f).getUTCDate();
+        return `<div class="col" title="${fDia(f)}: ${eur(e+t)}"><i class="t" style="height:${t/maxD*100}%"></i><i style="height:${e/maxD*100}%;${t?"margin-top:-4px":""}"></i><small>${d}</small></div>`; }).join("")}</div>
+      <div class="leyenda"><span><i style="background:var(--verde-3)"></i>Efectivo</span><span><i style="background:#7c8cf8"></i>Tarjeta</span></div></div>
+    <div class="card"><h3>Por categoría</h3><div class="barras">${porCat.map(({c,t})=>`<div class="b"><div class="l"><span>${c.e} ${c.n}</span><span class="num"><b>${eur(t)}</b> · ${nf(t/tot*100,0)}%</span></div><div class="t"><i style="width:${t/max*100}%;background:${c.c}"></i></div></div>`).join("")}</div></div>`;
+}
+
+function ajustesHTML(){
+  const u = auth?.currentUser;
+  return `<div class="card"><h3>💶 Tipo de cambio</h3>
+      <p>1 € = <b class="num">${nf(tasaDe("VND"),0)} ₫</b> · <b class="num">${nf(tasaDe("THB"),2)} ฿</b></p>
+      <p style="font-size:12.5px">${TASAS.fuente==="respaldo"?"Tipo de respaldo guardado (sin conexión).":`Fuente: ${esc(TASAS.fuente)}, ${esc(TASAS.fecha)}.`} Cada gasto guarda el cambio del momento en que se apunta.</p>
+      <button class="btn" id="bTasas" style="margin-top:6px">↻ Actualizar ahora</button></div>
+    <div class="card"><h3>🎯 Presupuesto diario</h3>
+      <div class="campo"><label for="aPres">Euros al día (0 = sin presupuesto)</label><input id="aPres" type="number" inputmode="decimal" min="0" step="1" value="${+AJ.presupuesto||""}" placeholder="Por ejemplo 80"></div>
+      <div class="campo"><label for="aIni">Primer día del viaje (para la media diaria)</label><input id="aIni" type="date" value="${esc(AJ.inicio||CFG.INICIO||"")}"></div>
+      <button class="btn prim full" id="bGuardarAj">Guardar</button></div>
+    <div class="card"><h3>📤 Copia de seguridad</h3><p>Descarga todos los gastos en un CSV que se abre con Excel o Google Sheets.</p>
+      <button class="btn full" id="bExport">Descargar CSV</button></div>
+    ${u?`<div class="card"><h3>👤 Cuenta</h3><p>${esc(u.email||"")}</p><button class="btn peligro full" id="bSalir">Cerrar sesión</button></div>`:""}`;
+}
+function conectarAjustes(){
+  $("#bTasas").onclick=async()=>{ toast("Actualizando…"); await actualizarTasas(); pintar(); toast(TASAS.fuente==="respaldo"?"Sin conexión: se usa el tipo guardado":"Tipo de cambio actualizado"); };
+  $("#bGuardarAj").onclick=()=>{ AJ={ presupuesto:+$("#aPres").value||0, inicio:$("#aIni").value||"" }; LS.set("gv_ajustes",AJ); toast("Ajustes guardados"); pintar(); };
+  $("#bExport").onclick=exportarCSV;
+  if($("#bSalir")) $("#bSalir").onclick=()=>F.signOut(auth);
+}
+function exportarCSV(){
+  const filas=[["Fecha","Pago","Categoría","Concepto","Importe","Moneda","Cambio (por 1 €)","Euros","Origen"]];
+  [...S.gastos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(g=>filas.push([g.fecha,g.metodo==="tarjeta"?"Tarjeta/móvil":"Efectivo",cat(g.cat).n,g.nota,g.importe,g.moneda,nf(g.tasa,2),g.eur.toFixed(2).replace(".",","),g.origen]));
+  const csv="﻿"+filas.map(f=>f.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(";")).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download=`gastos-viaje-${hoy()}.csv`; a.click();
+}
+
+/* =========================================================
+   HOJA: AÑADIR / EDITAR GASTO
+   ========================================================= */
+let toastT=null;
+function toast(msg, accion){
+  document.querySelectorAll(".toast").forEach(t=>t.remove()); clearTimeout(toastT);
+  const t=document.createElement("div"); t.className="toast"; t.innerHTML=`<span>${esc(msg)}</span>`;
+  if(accion){ const b=document.createElement("button"); b.textContent=accion.txt; b.onclick=()=>{ t.remove(); accion.fn(); }; t.appendChild(b); }
+  document.body.appendChild(t); toastT=setTimeout(()=>t.remove(), accion?5000:2400);
+}
+function abrirHoja(html){
+  cerrarHoja();
+  const v=document.createElement("div"); v.className="velo";
+  v.innerHTML=`<div class="hoja" role="dialog"><div class="asa"></div>${html}</div>`;
+  v.addEventListener("click",e=>{ if(e.target===v) cerrarHoja(); });
+  document.body.appendChild(v); return v;
+}
+function cerrarHoja(){ document.querySelectorAll(".velo").forEach(x=>x.remove()); }
+const ultimaMoneda = () => LS.get("gv_moneda","VND");
+
+function abrirGasto(g, pre={}){
+  const ed = !!g;
+  const x = g ? {...g} : { id:nuevoId(), fecha:hoy(), importe:0, moneda:pre.moneda||ultimaMoneda(), cat:"comida", nota:"", metodo:pre.metodo||"efectivo", origen:"manual" };
+  if(!ed && x.metodo==="tarjeta") x.cat="transporte";
+  const v=abrirHoja(`
+    <h2>${ed?"Editar gasto":"Nuevo gasto"} <button id="hCerrar">Cerrar</button></h2>
+    <div class="monedas" id="hMon">${Object.keys(MONEDAS).map(m=>`<button data-m="${m}">${m==="VND"?"₫ Dong":m==="THB"?"฿ Baht":"€ Euro"}</button>`).join("")}</div>
+    <div class="importe"><input id="hImp" inputmode="numeric" autocomplete="off" placeholder="0"><span class="sim" id="hSim"></span></div>
+    <div class="equiv num" id="hEq"></div>
+    <div class="atajos" id="hAt"></div>
+    <div class="cats" id="hCats">${CATS.map(c=>`<button data-c="${c.id}"><span class="e">${c.e}</span>${c.n}</button>`).join("")}</div>
+    <div class="campo"><label for="hNota">Concepto (opcional)</label><input id="hNota" maxlength="80" placeholder="Pho en el mercado, Grab al hotel…" value="${esc(x.nota)}"></div>
+    <div class="dos-campos">
+      <div class="campo"><label for="hFecha">Día</label><input id="hFecha" type="date" value="${esc(x.fecha)}"></div>
+      <div class="campo"><label>Pago</label><div class="pago" id="hPago"><button data-p="efectivo">💵 Efectivo</button><button data-p="tarjeta">💳 Tarjeta</button></div></div>
+    </div>
+    <button class="btn prim full" id="hGuardar" style="padding:15px;font-size:17px">${ed?"Guardar cambios":"Añadir gasto"}</button>
+    ${ed?`<button class="btn peligro full" id="hBorrar" style="margin-top:8px">Borrar gasto</button>`:""}
+    <div class="nota-tasa" id="hTasa"></div>`);
+  const inp=$("#hImp");
+  const parse = () => { const s=inp.value.replace(/\./g,"").replace(",","."); const n=parseFloat(s); return isNaN(n)?0:n; };
+  const fmtInput = n => { if(!n) return ""; const d=MONEDAS[x.moneda].dec; return nf(n, d && n%1 ? 2 : 0); };
+  // tasa: al editar se respeta la del día que se apuntó, salvo que cambie la moneda
+  let tasa = ed ? x.tasa : tasaDe(x.moneda);
+  const refrescar = () => {
+    const n=parse(), m=x.moneda;
+    v.querySelectorAll("#hMon button").forEach(b=>b.classList.toggle("activa",b.dataset.m===m));
+    v.querySelectorAll("#hCats button").forEach(b=>b.classList.toggle("activa",b.dataset.c===x.cat));
+    v.querySelectorAll("#hPago button").forEach(b=>b.classList.toggle("activa",b.dataset.p===x.metodo));
+    $("#hSim").textContent=MONEDAS[m].sim;
+    inp.style.width = Math.max(1.2, inp.value.length*0.62+0.4) + "em";
+    inp.inputMode = MONEDAS[m].dec ? "decimal" : "numeric";
+    $("#hEq").textContent = m==="EUR" ? "" : (n ? "≈ "+eur(n/tasa) : "");
+    $("#hTasa").textContent = m==="EUR" ? "" : `1 € = ${nf(tasa, m==="VND"?0:2)} ${MONEDAS[m].sim}${ed&&tasa!==tasaDe(m)?" (cambio del día en que se apuntó)":""}`;
+    $("#hAt").innerHTML = MONEDAS[m].atajos.map(([t,val])=>`<button data-v="${val}">${t}</button>`).join("") + (m==="VND"?`<button data-k="1">×1000</button>`:"") + `<button data-v="0">Borrar</button>`;
+  };
+  inp.value = fmtInput(x.importe);
+  inp.addEventListener("input",()=>{
+    // formatea con puntos de miles mientras se escribe (sin decimales en dong)
+    const dec = MONEDAS[x.moneda].dec;
+    let s = inp.value.replace(/[^\d,]/g,"");
+    if(!dec) s=s.replace(/,/g,"");
+    const [e,d] = s.split(",");
+    const ent = e ? nf(+e,0) : (d!=null?"0":"");
+    inp.value = d!=null ? `${ent},${d.slice(0,2)}` : ent;
+    refrescar();
+  });
+  $("#hAt").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return;
+    if(b.dataset.k){ inp.value=fmtInput(parse()*1000); }
+    else { const val=+b.dataset.v; inp.value = val ? fmtInput(parse()+val) : ""; }
+    refrescar(); });
+  $("#hMon").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.moneda=b.dataset.m; tasa=tasaDe(x.moneda); inp.value=""; refrescar(); inp.focus(); });
+  $("#hCats").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.cat=b.dataset.c; refrescar(); });
+  $("#hPago").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.metodo=b.dataset.p; refrescar(); });
+  $("#hCerrar").onclick=cerrarHoja;
+  $("#hGuardar").onclick=async()=>{
+    const n=parse(); if(!n){ inp.focus(); toast("Escribe el importe"); return; }
+    const f=$("#hFecha").value||hoy();
+    const g2={...x, importe:n, tasa, eur:n/tasa, nota:$("#hNota").value.trim(), fecha:f};
+    LS.set("gv_moneda", x.moneda);
+    cerrarHoja();
+    await guardarGasto(g2);
+    if(S.tab!=="efectivo" && S.tab!=="tarjeta") S.tab = g2.metodo;
+    toast(ed?"Cambios guardados":`Añadido: ${eurCorto(g2.eur)}`);
+  };
+  if(ed) $("#hBorrar").onclick=async()=>{
+    cerrarHoja(); const copia={...g};
+    await borrarGasto(g.id);
+    toast("Gasto borrado",{txt:"Deshacer",fn:()=>Datos().poner(copia)});
+  };
+  refrescar();
+  if(!ed) setTimeout(()=>inp.focus(),250);
+}
+
+/* =========================================================
+   IMPORTAR EXTRACTO DE REVOLUT (CSV en inglés o en español)
+   ========================================================= */
+function parseCSV(txt){
+  const filas=[]; let f=[], c="", q=false;
+  const sep = (txt.split("\n")[0].match(/;/g)||[]).length > (txt.split("\n")[0].match(/,/g)||[]).length ? ";" : ",";
+  for(let i=0;i<txt.length;i++){
+    const ch=txt[i];
+    if(q){ if(ch==='"'){ if(txt[i+1]==='"'){ c+='"'; i++; } else q=false; } else c+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===sep){ f.push(c); c=""; }
+    else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&txt[i+1]==="\n") i++; f.push(c); filas.push(f); f=[]; c=""; }
+    else c+=ch;
+  }
+  if(c||f.length){ f.push(c); filas.push(f); }
+  return filas.filter(r=>r.some(x=>x.trim()));
+}
+function catAuto(desc){
+  const d=desc.toLowerCase();
+  if(/grab ?food|food|restaurant|nha hang|pho|bun|banh|quan |kitchen|bbq|pizza|burger|kfc|mcdonald|lotteria/.test(d)) return "comida";
+  if(/grab|xanh ?sm|be |gojek|bolt|taxi|uber|vietjet|vietnam airlines|bamboo|airasia|thai airways|bus|train|12go|ferry/.test(d)) return "transporte";
+  if(/hotel|hostel|booking|agoda|airbnb|resort|homestay|inn\b/.test(d)) return "alojamiento";
+  if(/coffee|cafe|caf[eé]|highlands|starbucks|cong|phuc long|bar\b|beer|bia/.test(d)) return "cafe";
+  if(/circle k|7-eleven|7 eleven|winmart|vinmart|family ?mart|market|mart|shop|store|lotte|aeon|big c|uniqlo/.test(d)) return "compras";
+  if(/spa|massage|massa/.test(d)) return "masajes";
+  if(/ticket|tour|klook|getyourguide|museum|temple|cruise|show|park/.test(d)) return "actividades";
+  return "otros";
+}
+const numES = s => { s=String(s||"").trim().replace(/\s/g,""); if(/,\d{1,2}$/.test(s)&&s.includes(".")) s=s.replace(/\./g,"").replace(",","."); else if(/,\d{1,2}$/.test(s)) s=s.replace(",","."); else s=s.replace(/,/g,""); return parseFloat(s); };
+function leerRevolut(txt){
+  const filas=parseCSV(txt); if(filas.length<2) throw new Error("No encuentro filas en el archivo.");
+  const cab=filas[0].map(h=>h.trim().toLowerCase());
+  const col = (...ks) => cab.findIndex(h=>ks.some(k=>h.includes(k)));
+  const iFecha=col("started","fecha de inicio","completed","fecha"), iDesc=col("description","descrip"), iImp=col("amount","importe","cantidad"),
+        iMon=col("currency","divisa","moneda"), iFee=col("fee","comisi"), iEst=col("state","estado"), iTipo=col("type","tipo");
+  if(iFecha<0||iImp<0) throw new Error("No parece un extracto de Revolut (faltan las columnas de fecha e importe).");
+  const ini = AJ.inicio || CFG.INICIO || "";
+  const out=[];
+  for(const r of filas.slice(1)){
+    const est=(r[iEst]||"").toLowerCase(); if(est && !/complet|pend/.test(est)) continue;
+    const tipo=(r[iTipo]||"").toLowerCase(); if(/topup|top-up|recarga|exchange|cambio|transfer|transferencia|reward/.test(tipo)) continue;
+    const imp=numES(r[iImp]), fee=iFee>=0?numES(r[iFee])||0:0; if(!(imp<0)) continue;
+    const fecha=(r[iFecha]||"").trim().slice(0,10).replace(/\//g,"-"); if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
+    if(ini && fecha<ini) continue;
+    const moneda=((r[iMon]||"EUR").trim().toUpperCase());
+    const desc=(r[iDesc]||"").trim();
+    const total=Math.abs(imp)+Math.abs(fee);
+    const m = MONEDAS[moneda] ? moneda : "EUR";
+    const tasa = tasaDe(m);
+    const ref = `rev|${(r[iFecha]||"").trim()}|${desc}|${imp}`;
+    out.push({ id:"rev_"+hash(ref), ref, fecha, importe:total, moneda:m, tasa, eur:total/tasa, cat:catAuto(desc), nota:desc, metodo:"tarjeta", origen:"revolut" });
+  }
+  return out;
+}
+function hash(s){ let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))>>>0; return h.toString(36); }
+
+function abrirImportar(){
+  const v=abrirHoja(`
+    <h2>Importar de Revolut <button id="iCerrar">Cerrar</button></h2>
+    <p style="color:var(--gris);font-size:14px;margin:0 0 12px">En Revolut: <b>Cuenta en euros → ··· → Extracto → Excel/CSV</b>. Elige el archivo o pega su contenido. Solo se importan los pagos desde el primer día del viaje, y los que ya estén no se duplican.</p>
+    <div class="campo"><label for="iFile">Archivo CSV</label><input id="iFile" type="file" accept=".csv,text/csv,text/plain"></div>
+    <div class="campo"><label for="iTxt">…o pega aquí el texto</label><textarea id="iTxt" placeholder="Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance"></textarea></div>
+    <div id="iPrev"></div>
+    <button class="btn prim full" id="iLeer">Revisar</button>`);
+  $("#iCerrar").onclick=cerrarHoja;
+  $("#iFile").onchange=async e=>{ const f=e.target.files[0]; if(f){ $("#iTxt").value=await f.text(); $("#iLeer").click(); } };
+  let pendientes=null;
+  $("#iLeer").onclick=async()=>{
+    if(pendientes){
+      await Datos().varios(pendientes.map(g=>limpia({...g,editado:Date.now()})));
+      cerrarHoja(); S.tab="tarjeta"; pintar(); toast(`${pendientes.length} pagos importados`); return;
+    }
+    try{
+      const todos=leerRevolut($("#iTxt").value);
+      const ya=new Set(S.gastos.map(g=>g.id));
+      pendientes=todos.filter(g=>!ya.has(g.id));
+      const dup=todos.length-pendientes.length;
+      $("#iPrev").innerHTML = `<div class="card" style="background:var(--fondo)"><b>${pendientes.length} pagos nuevos</b> · ${eur(suma(pendientes))}${dup?`<br><small style="color:var(--gris)">${dup} ya estaban y se saltan</small>`:""}
+        <div class="lista" style="margin-top:8px;max-height:220px;overflow:auto">${pendientes.slice(0,50).map(itemHTML).join("")}</div></div>`;
+      if(pendientes.length){ $("#iLeer").textContent=`Importar ${pendientes.length} pagos`; } else { pendientes=null; }
+    }catch(err){ $("#iPrev").innerHTML=`<p class="err">${esc(err.message)}</p>`; }
+  };
+}
+
+/* =========================================================
+   EVENTOS
+   ========================================================= */
+document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{ S.tab=b.dataset.tab; S.filtroCat=""; pintar(); scrollTo(0,0); });
+$("#fab").onclick=()=>abrirGasto(null, S.tab==="tarjeta"?{metodo:"tarjeta",moneda:"EUR"}:{});
+$("#vista").addEventListener("click",e=>{
+  const f=e.target.closest("[data-fcat]"); if(f){ S.filtroCat=f.dataset.fcat; pintar(); return; }
+  const it=e.target.closest(".item[data-id]"); if(it && !it.closest(".velo")){ const g=S.gastos.find(x=>x.id===it.dataset.id); if(g) abrirGasto(g); }
+});
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ pintar(); if(Date.now()-(+LS.get("gv_tasas_t",0))>3*3600e3){ LS.set("gv_tasas_t",Date.now()); actualizarTasas(); } } });
+
+/* =========================================================
+   ARRANQUE
+   ========================================================= */
+function entrarApp(){
+  $("#login").classList.add("oculto"); $("#app").classList.remove("oculto");
+  Datos().escuchar();
+}
+async function subirLocales(){
+  // Lo apuntado antes de tener nube se sube una sola vez al entrar
+  const locales=Local.leer(); if(!locales.length) return;
+  try{ await Nube.varios(locales.map(limpia)); LS.set("gv_gastos_subidos",locales); localStorage.removeItem("gv_gastos"); toast(`${locales.length} gastos de este móvil subidos a la nube`); }
+  catch(e){ console.error(e); }
+}
+async function inicio(){
+  document.querySelectorAll(".nombreViaje").forEach(e=>e.textContent="Gastos · "+CFG.NOMBRE);
+  LS.set("gv_tasas_t",Date.now()); actualizarTasas();
+  if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+  if(MODO_LOCAL) return entrarApp();
+  try{
+    const [A,U,S2]=await Promise.all([import(FB_URL("app")),import(FB_URL("auth")),import(FB_URL("firestore"))]);
+    F={...A,...U,...S2};
+  }catch(e){ console.error(e); document.body.innerHTML="<p style='padding:24px'>No se pudo cargar la app. Revisa la conexión y recarga.</p>"; return; }
+  const app=F.initializeApp(FB_CFG);
+  auth=F.getAuth(app);
+  try{ db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})}); }
+  catch{ db=F.initializeFirestore(app,{}); }
+  let dentro=false;
+  F.onAuthStateChanged(auth, async u=>{
+    if(u && !dentro){ dentro=true; entrarApp(); subirLocales(); }
+    else if(!u){ dentro=false; $("#app").classList.add("oculto"); $("#login").classList.remove("oculto"); }
+  });
+  $("#formLogin").addEventListener("submit", async e=>{
+    e.preventDefault(); const b=$("#btnEntrar"); b.disabled=true; b.textContent="Entrando…"; $("#errLogin").textContent="";
+    try{ await F.signInWithEmailAndPassword(auth, aEmail($("#lUser").value), $("#lPass").value); }
+    catch(err){ console.error(err); $("#errLogin").textContent = err.code==="auth/network-request-failed" ? "Sin conexión. Inténtalo de nuevo." : "Usuario o contraseña incorrectos."; }
+    b.disabled=false; b.textContent="Entrar";
+  });
+}
+inicio();
+</script>
+</body>
+</html>
