@@ -176,7 +176,7 @@
     <div class="kpis">
       <div class="kpi"><small>Hoy</small><b class="num" id="kHoy">0 €</b></div>
       <div class="kpi"><small>Media / día</small><b class="num" id="kMedia">0 €</b></div>
-      <div class="kpi"><small>Días</small><b class="num" id="kDias">0</b></div>
+      <div class="kpi"><small>Día</small><b class="num" id="kDias">0</b></div>
     </div>
     <div id="presWrap" class="oculto">
       <div class="barra-pres" id="barraPres"><i></i></div>
@@ -189,7 +189,8 @@
   <button id="fab" aria-label="Añadir gasto">+</button>
   <nav class="tabs">
     <button data-tab="efectivo" class="activa"><span class="e">💵</span>Efectivo</button>
-    <button data-tab="tarjeta"><span class="e">💳</span>Tarjeta / móvil</button>
+    <button data-tab="tarjeta"><span class="e">💳</span>Tarjeta</button>
+    <button data-tab="dias"><span class="e">📅</span>Día a día</button>
     <button data-tab="resumen"><span class="e">📊</span>Resumen</button>
     <button data-tab="ajustes"><span class="e">⚙️</span>Ajustes</button>
   </nav>
@@ -262,30 +263,34 @@ const tasaDe = m => m==="EUR" ? 1 : (+TASAS[m] || TASAS_RESPALDO[m]);
 /* =========================================================
    DATOS — Firebase (en la nube, con usuario y contraseña, y sin conexión)
    o, mientras no esté configurado, solo en este móvil.
-   Cada gasto: { id, fecha, importe, moneda, tasa, eur, cat, nota, metodo, origen, editado }
-   metodo: "efectivo" | "tarjeta"   origen: "manual" | "revolut" | "claude"
+   Colección "gastos": { id, fecha, importe, moneda, tasa, eur, cat, nota, metodo, origen, editado }
+     metodo: "efectivo" | "tarjeta"   origen: "manual" | "revolut" | "claude" | "hotel"
+   Colección "cambios" (euros cambiados a moneda local): { id, fecha, eur, recibido, moneda, lugar, estimado, editado }
    ========================================================= */
 const FB_CFG = CFG.FIREBASE || {};
 const MODO_LOCAL = !FB_CFG.apiKey || !FB_CFG.projectId;
 const FB_VER = "12.19.0", FB_URL = n => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${n}.js`;
 let F=null, auth=null, db=null;
-const S = { gastos:[], tab:"efectivo", filtroCat:"", sync:"" };
+const S = { gastos:[], cambios:[], tab:"efectivo", filtroCat:"", sync:"" };
 const nuevoId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const limpia = g => ({ id:g.id, fecha:g.fecha, importe:+g.importe||0, moneda:g.moneda||"VND", tasa:+g.tasa||tasaDe(g.moneda||"VND"),
   eur: g.eur!=null && g.eur!=="" ? +g.eur : (+g.importe||0)/(+g.tasa||tasaDe(g.moneda||"VND")),
   cat:g.cat||"otros", nota:g.nota||"", metodo:g.metodo==="tarjeta"?"tarjeta":"efectivo", origen:g.origen||"manual", ref:g.ref||"", editado:+g.editado||0 });
+const limpiaCambio = c => ({ id:c.id, fecha:c.fecha, eur:+c.eur||0, moneda:c.moneda||"VND", recibido:+c.recibido||0, lugar:c.lugar||"", estimado:!!c.estimado, editado:+c.editado||0 });
+const LIMPIA = { gastos:limpia, cambios:limpiaCambio };
 const esperar = ms => new Promise(r=>setTimeout(r,ms));
 
-const Local = {
-  leer(){ return LS.get("gv_gastos",[]); },
-  guardar(a){ LS.set("gv_gastos",a); },
-  async poner(g){ const a=this.leer().filter(x=>x.id!==g.id); a.push(g); this.guardar(a); S.gastos=a.map(limpia); pintar(); },
-  async quitar(id){ const a=this.leer().filter(x=>x.id!==id); this.guardar(a); S.gastos=a.map(limpia); pintar(); },
-  async varios(lista){ const a=this.leer(); const ids=new Set(lista.map(g=>g.id)); const b=a.filter(x=>!ids.has(x.id)).concat(lista); this.guardar(b); S.gastos=b.map(limpia); pintar(); },
-  escuchar(){ S.gastos=this.leer().map(limpia); S.sync="local"; pintar(); }
-};
-const Nube = {
-  col(){ return F.collection(db,"viajes",CFG.VIAJE,"gastos"); },
+const Local = col => ({
+  k: col==="gastos" ? "gv_gastos" : "gv_"+col,
+  leer(){ return LS.get(this.k,[]); },
+  guardar(a){ LS.set(this.k,a); S[col]=a.map(LIMPIA[col]); pintar(); },
+  async poner(g){ this.guardar(this.leer().filter(x=>x.id!==g.id).concat([g])); },
+  async quitar(id){ this.guardar(this.leer().filter(x=>x.id!==id)); },
+  async varios(lista){ const ids=new Set(lista.map(g=>g.id)); this.guardar(this.leer().filter(x=>!ids.has(x.id)).concat(lista)); },
+  escuchar(){ S[col]=this.leer().map(LIMPIA[col]); S.sync="local"; pintar(); }
+});
+const Nube = col => ({
+  col(){ return F.collection(db,"viajes",CFG.VIAJE,col); },
   // Firestore guarda al momento en el móvil y sube cuando hay conexión: no esperamos a la red.
   _w(p){ p.catch(e=>{ console.error(e); toast("⚠️ Un cambio no se pudo guardar en la nube"); }); return Promise.race([p,esperar(800)]); },
   async poner(g){ const {id,...r}=g; await this._w(F.setDoc(F.doc(this.col(),id),r)); },
@@ -295,46 +300,64 @@ const Nube = {
   },
   escuchar(){
     F.onSnapshot(this.col(),{includeMetadataChanges:true}, snap=>{
-      S.gastos = snap.docs.map(d=>limpia({id:d.id,...d.data()}));
-      S.sync = snap.metadata.hasPendingWrites ? "pendiente" : snap.metadata.fromCache ? "cache" : "ok";
+      S[col] = snap.docs.map(d=>LIMPIA[col]({id:d.id,...d.data()}));
+      if(col==="gastos") S.sync = snap.metadata.hasPendingWrites ? "pendiente" : snap.metadata.fromCache ? "cache" : "ok";
       pintar();
     }, err=>{ console.error(err); S.sync="error"; pintarCabecera();
-      if(err.code==="permission-denied") toast("Esta cuenta no tiene acceso a los gastos"); });
+      if(err.code==="permission-denied" && col==="gastos") toast("Esta cuenta no tiene acceso a los gastos"); });
   }
-};
-const Datos = () => MODO_LOCAL ? Local : Nube;
+});
+const Datos = (col="gastos") => MODO_LOCAL ? Local(col) : Nube(col);
 const guardarGasto = g => { g.editado=Date.now(); return Datos().poner(limpia(g)); };
 const borrarGasto = id => Datos().quitar(id);
+const guardarCambio = c => { c.editado=Date.now(); return Datos("cambios").poner(limpiaCambio(c)); };
 
 /* =========================================================
-   CÁLCULOS
+   PLAN DEL VIAJE (del PDF «Nuestros consejos») y CÁLCULOS
    ========================================================= */
+const PERSONAS = +CFG.PERSONAS || 2;
+const ASIA = CFG.ASIA || { inicio:"2026-12-13", fin:"2026-12-30" };
+const PREVISTO = CFG.PREVISTO_PP || {};              // € por persona y día
+const HOTELES = CFG.HOTELES_EFECTIVO || [];           // hoteles que se pagan allí en efectivo
+const CAMBIOS_PLAN = CFG.CAMBIOS_PLAN || [];
+const previstoDia = f => (+PREVISTO[f]||0) * PERSONAS;
+const esEspana = g => g.fecha < ASIA.inicio || g.fecha > ASIA.fin;
+const viaje = () => S.gastos.filter(g=>!esEspana(g));
+const espana = () => S.gastos.filter(esEspana);
 const suma = a => a.reduce((s,g)=>s+g.eur,0);
 const porDia = a => { const m={}; a.forEach(g=>(m[g.fecha] ||= []).push(g)); return Object.entries(m).sort((x,y)=>y[0].localeCompare(x[0])); };
-function diasViaje(){
-  const fechas = S.gastos.map(g=>g.fecha).sort();
-  const ini = CFG.INICIO || AJ.inicio || fechas[0] || hoy();
-  let fin = hoy(); if(CFG.FIN && CFG.FIN<fin) fin=CFG.FIN; if(fechas.length && fechas[fechas.length-1]>fin) fin=fechas[fechas.length-1];
-  return Math.max(1, difDias(ini,fin)+1);
+const finHastaHoy = () => { const h=hoy(); return h<ASIA.inicio ? ASIA.inicio : h>ASIA.fin ? ASIA.fin : h; };
+const diasViaje = () => Math.max(1, difDias(ASIA.inicio, finHastaHoy())+1);
+const hotelPagado = h => S.gastos.some(g=>g.id===h.id);
+// Efectivo en el bolsillo, por moneda: lo cambiado menos lo gastado en efectivo en esa moneda
+function cartera(m){
+  const cambios=S.cambios.filter(c=>c.moneda===m);
+  const recibido=cambios.reduce((s,c)=>s+c.recibido,0);
+  const gastado=viaje().filter(g=>g.metodo==="efectivo"&&g.moneda===m).reduce((s,g)=>s+g.importe,0);
+  const hoteles=HOTELES.filter(h=>h.moneda===m && !hotelPagado(h));
+  const reservado=hoteles.reduce((s,h)=>s+h.importe,0);
+  return { m, cambios, recibido, gastado, queda:recibido-gastado, hoteles, reservado, libre:recibido-gastado-reservado,
+    eurCambiados: cambios.reduce((s,c)=>s+c.eur,0) };
 }
-let AJ = LS.get("gv_ajustes", { presupuesto:0, inicio:"" });
 
 /* =========================================================
    PINTAR
    ========================================================= */
 function pintarCabecera(){
-  const total=suma(S.gastos), dHoy=suma(S.gastos.filter(g=>g.fecha===hoy())), dias=diasViaje();
+  const v=viaje(), total=suma(v), h=hoy(), dHoy=suma(v.filter(g=>g.fecha===h)), dias=diasViaje();
   $("#totalEur").textContent=eur(total);
+  const es=suma(espana());
+  $("#lblTotal").textContent = es ? `Total en el viaje · España aparte: ${eurCorto(es)}` : "Total en el viaje";
   $("#kHoy").textContent=eurCorto(dHoy);
   $("#kMedia").textContent=eurCorto(total/dias);
-  $("#kDias").textContent=dias;
-  const p=+AJ.presupuesto||0;
+  $("#kDias").textContent=`${dias} / ${difDias(ASIA.inicio,ASIA.fin)+1}`;
+  const p=previstoDia(h);
   $("#presWrap").classList.toggle("oculto",!p);
   if(p){
     const pct=Math.min(100,dHoy/p*100), queda=p-dHoy;
     $("#barraPres").classList.toggle("pasado",queda<0);
     $("#barraPres i").style.width=pct+"%";
-    $("#txtPres").textContent = queda>=0 ? `Hoy te quedan ${eurCorto(queda)} de ${eurCorto(p)} (≈ ${nf(queda*tasaDe("VND"),0)} ₫)` : `Hoy te has pasado ${eurCorto(-queda)} del presupuesto de ${eurCorto(p)}`;
+    $("#txtPres").textContent = queda>=0 ? `Previsto hoy ${eurCorto(p)} · quedan ${eurCorto(queda)}` : `Previsto hoy ${eurCorto(p)} · os habéis pasado ${eurCorto(-queda)}`;
   }
   const txt = { local:"📱 Solo en este móvil", ok:"☁️ Guardado", cache:"📴 Sin conexión", pendiente:"⏳ Subiendo…", error:"⚠️ Error de nube" }[S.sync] || "…";
   $("#chipSync").textContent=txt;
@@ -343,10 +366,10 @@ function pintarCabecera(){
 function itemHTML(g){
   const c=cat(g.cat);
   const sub = g.moneda!=="EUR" ? enMoneda(g.importe,g.moneda) : (g.metodo==="tarjeta"?"Tarjeta":"");
-  const etiq = g.origen==="revolut" ? '<span class="tag">Revolut</span>' : "";
+  const etiq = g.origen==="revolut" ? '<span class="tag">Revolut</span>' : g.origen==="hotel" ? '<span class="tag">Hotel</span>' : "";
   return `<button class="item" data-id="${esc(g.id)}">
     <span class="ico" style="background:${c.c}1f">${c.e}</span>
-    <span class="med"><b>${esc(g.nota||c.n)}${etiq}</b><small>${esc(c.n)}</small></span>
+    <span class="med"><b>${esc(g.nota||c.n)}${etiq}</b><small>${esc(c.n)}${g.metodo==="tarjeta"&&esEspana(g)?" · tarjeta":""}</small></span>
     <span class="der num"><b>${eurCorto(g.eur)}</b><small>${esc(sub)}</small></span>
   </button>`;
 }
@@ -365,52 +388,115 @@ function filtroHTML(lista){
   return `<div class="filtro"><button data-fcat="" class="${S.filtroCat?"":"activa"}">Todas</button>${usadas.map(c=>`<button data-fcat="${c.id}" class="${S.filtroCat===c.id?"activa":""}">${c.e} ${c.n}</button>`).join("")}</div>`;
 }
 
+// Tarjeta «Cartera»: efectivo cambiado, lo que queda y lo reservado para hoteles
+function carteraHTML(){
+  const monedas=["VND","THB"].filter(m=>S.cambios.some(c=>c.moneda===m) || HOTELES.some(h=>h.moneda===m&&!hotelPagado(h)));
+  const bloques = monedas.map(m=>{
+    const c=cartera(m), sim=MONEDAS[m].sim;
+    const reserva = c.hoteles.length ? `<p style="margin-top:8px">🏨 Reservado para hoteles: <b class="num">${enMoneda(c.reservado,m)}</b> · libre para el día a día: <b class="num" style="color:${c.libre<0?"var(--rojo)":"var(--verde)"}">${enMoneda(c.libre,m)}</b> <span style="color:var(--gris)">(≈ ${eurCorto(c.libre/tasaDe(m))})</span></p>` : "";
+    return `<div class="mini" style="margin-bottom:8px"><small>Te quedan en efectivo (${sim})</small><b class="num" style="font-size:24px">${enMoneda(c.queda,m)}</b> <small style="display:inline">≈ ${eurCorto(c.queda/tasaDe(m))}</small>
+      <p style="margin:6px 0 0;font-size:13px">Cambiado: ${eurCorto(c.eurCambiados)} → ${enMoneda(c.recibido,m)} · gastado en efectivo: ${enMoneda(c.gastado,m)}</p>${reserva}</div>`;
+  }).join("");
+  const lista = [...S.cambios].sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(c=>`<button class="item" data-cambio="${esc(c.id)}">
+      <span class="ico" style="background:#e6f4f1">💱</span>
+      <span class="med"><b>${eurCorto(c.eur)} → ${enMoneda(c.recibido,c.moneda)}${c.estimado?'<span class="tag" style="background:#fff3d6;color:#8a5a00">estimado</span>':""}</b><small>${fDia(c.fecha)}${c.lugar?" · "+esc(c.lugar):""}</small></span>
+      <span class="der num"><small>1 € = ${nf(c.recibido/c.eur, c.moneda==="VND"?0:2)}</small></span></button>`).join("");
+  const prox = CAMBIOS_PLAN.filter(p=>p.fecha>=hoy()).slice(0,2).map(p=>`<small style="display:block;color:var(--gris);margin-top:4px">Próximo cambio previsto: ${fDia(p.fecha)} · ${esc(p.donde)} · ${esc(p.cuanto)}</small>`).join("");
+  return `<div class="card"><h3>👛 Cartera</h3>${bloques || `<p>Apunta cuánto cambiáis para saber el efectivo que os queda.</p>`}
+    ${lista?`<div class="lista" style="margin-top:6px;border:1px solid var(--linea)">${lista}</div>`:""}
+    <button class="btn full" id="bCambio" style="margin-top:10px">💱 Apuntar un cambio de euros</button>${prox}</div>`;
+}
+
+function hotelesHTML(){
+  if(!HOTELES.length) return "";
+  return `<div class="card"><h3>🏨 Hoteles que se pagan allí en efectivo</h3>${HOTELES.map(h=>{
+    const pag=hotelPagado(h), dias=difDias(hoy(),h.fecha);
+    const cuando = pag ? "✅ Pagado" : dias<0 ? "⚠️ Sin marcar como pagado" : dias===0 ? "👉 Hoy" : dias===1 ? "Mañana" : `En ${dias} días`;
+    return `<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--linea)">
+      <div style="flex:1"><b style="font-size:15px">${esc(h.nombre)}</b><br><small style="color:var(--gris)">${fDia(h.fecha)} · ${esc(h.nota||"")}</small><br><b class="num">${enMoneda(h.importe,h.moneda)}</b> <small style="color:var(--gris)">≈ ${eurCorto(h.importe/tasaDe(h.moneda))}</small></div>
+      <div style="text-align:right"><small style="display:block;margin-bottom:6px;font-weight:600;color:${pag?"var(--verde)":dias<=1?"var(--naranja)":"var(--gris)"}">${cuando}</small>
+      ${pag?"":`<button class="btn" data-pagar-hotel="${esc(h.id)}" style="padding:8px 12px;font-size:14px">Marcar pagado</button>`}</div></div>`;
+  }).join("")}</div>`;
+}
+
+function diaADiaHTML(){
+  const h=hoy(), dias=[]; for(let f=ASIA.inicio; f<=ASIA.fin; f=sumarDias(f,1)) dias.push(f);
+  const pasados=dias.filter(f=>f<=h);
+  const prevAc=pasados.reduce((s,f)=>s+previstoDia(f),0), realAc=suma(viaje().filter(g=>g.fecha<=h));
+  const dif=realAc-prevAc, totPrev=dias.reduce((s,f)=>s+previstoDia(f),0);
+  const hotelDe = f => HOTELES.find(x=>x.fecha===f);
+  const maxV=Math.max(1,...dias.map(f=>Math.max(previstoDia(f), suma(viaje().filter(g=>g.fecha===f)))));
+  const filas=dias.map(f=>{
+    const p=previstoDia(f), gs=viaje().filter(g=>g.fecha===f), r=suma(gs), fut=f>h, d=r-p, ho=hotelDe(f);
+    const color = fut ? "var(--gris)" : d>0 ? "var(--rojo)" : "var(--verde)";
+    return `<div style="padding:11px 14px;border-top:1px solid var(--linea);${fut?"opacity:.6":""}${f===h?";background:#f3faf8":""}">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+        <b style="font-size:14.5px;text-transform:capitalize">${fDia(f)}${ho?` <span class="tag" style="background:#fdeedd;color:#b45309;text-transform:none">🏨 pagar hotel</span>`:""}</b>
+        <span class="num" style="font-size:14px;white-space:nowrap">${fut?`previsto <b>${eurCorto(p)}</b>`:`<b>${eurCorto(r)}</b> / ${eurCorto(p)} <b style="color:${color}">${d>0?"+":""}${eurCorto(d)}</b>`}</span></div>
+      <div style="position:relative;height:8px;background:#eef2f1;border-radius:99px;margin-top:7px;overflow:hidden">
+        <i style="position:absolute;left:0;top:0;bottom:0;width:${p/maxV*100}%;background:#cfe0dc;border-radius:99px"></i>
+        ${fut?"":`<i style="position:absolute;left:0;top:2px;bottom:2px;width:${r/maxV*100}%;background:${d>0?"#f08a8a":"var(--verde-3)"};border-radius:99px"></i>`}</div>
+      ${ho&&!fut?"":""}</div>`;
+  }).join("");
+  return `<div class="card"><h3>📅 Previsto vs. real</h3>
+      <div class="dos"><div class="mini"><small>Previsto hasta hoy</small><b class="num">${eur(prevAc)}</b></div>
+      <div class="mini"><small>Gastado hasta hoy</small><b class="num">${eur(realAc)}</b></div></div>
+      <p style="margin-top:10px;font-size:15px;color:${dif>0?"var(--rojo)":"var(--verde)"};font-weight:700">${dif>0?`Vais ${eur(dif)} por encima de lo previsto`:`Vais ${eur(-dif)} por debajo de lo previsto 👏`}</p>
+      <p style="font-size:12.5px">Previsto del PDF para ${PERSONAS} personas, sin los hoteles ya pagados. Total previsto del viaje: ${eur(totPrev)}.</p></div>
+    ${hotelesHTML()}
+    <div class="lista" style="margin-bottom:12px">${filas}</div>`;
+}
+
 function pintar(){
   pintarCabecera();
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("activa",b.dataset.tab===S.tab));
-  $("#fab").classList.toggle("oculto", S.tab==="ajustes" || S.tab==="resumen");
+  $("#fab").classList.toggle("oculto", S.tab==="ajustes" || S.tab==="resumen" || S.tab==="dias");
   const v=$("#vista");
   const aviso = MODO_LOCAL ? `<div class="aviso">📱 De momento los gastos se guardan solo en este móvil. En cuanto se conecte la nube se suben solos.</div>` : "";
   if(S.tab==="efectivo"){
-    const base=S.gastos.filter(g=>g.metodo==="efectivo");
+    const base=viaje().filter(g=>g.metodo==="efectivo");
     const lista=base.filter(g=>!S.filtroCat||g.cat===S.filtroCat);
-    v.innerHTML = aviso + filtroHTML(base) + listaPorDias(lista, `<div class="vacio"><div class="gr">💵</div><p><b>Aún no hay gastos en efectivo</b></p><p>Pulsa <b>+</b> y apunta lo que pagáis en dongs. Se pasa solo a euros.</p></div>`);
+    v.innerHTML = aviso + carteraHTML() + filtroHTML(base) + listaPorDias(lista, `<div class="vacio"><div class="gr">💵</div><p><b>Aún no hay gastos en efectivo</b></p><p>Pulsa <b>+</b> y apunta lo que pagáis en dongs. Se pasa solo a euros.</p></div>`);
   } else if(S.tab==="tarjeta"){
-    const lista=S.gastos.filter(g=>g.metodo==="tarjeta");
+    const lista=viaje().filter(g=>g.metodo==="tarjeta");
     v.innerHTML = aviso + `<div class="card"><h3>💳 Pagado con tarjeta o móvil</h3>
       <p>Revolut, Grab y todo lo que no sea efectivo. Total: <b class="num">${eur(suma(lista))}</b></p>
       <div class="fila-btn" style="margin-top:10px"><button class="btn" id="bImportar">⬆️ Importar de Revolut</button><button class="btn" id="bNuevaT">+ Añadir pago</button></div></div>`
       + listaPorDias(lista, `<div class="vacio"><div class="gr">💳</div><p>Aquí irán los pagos con Revolut y Grab.</p><p>Puedes importar el extracto de Revolut (CSV) o añadirlos a mano.</p></div>`);
     $("#bImportar").onclick=abrirImportar;
     $("#bNuevaT").onclick=()=>abrirGasto(null,{metodo:"tarjeta",moneda:"EUR"});
+  } else if(S.tab==="dias"){
+    v.innerHTML = aviso + diaADiaHTML();
   } else if(S.tab==="resumen"){
     v.innerHTML = resumenHTML();
   } else {
     v.innerHTML = ajustesHTML(); conectarAjustes();
   }
+  const bc=$("#bCambio"); if(bc) bc.onclick=()=>abrirCambio(null);
 }
 
 function resumenHTML(){
-  const a=S.gastos; if(!a.length) return `<div class="vacio"><div class="gr">📊</div><p>Cuando apuntéis gastos verás aquí el resumen.</p></div>`;
+  const a=viaje(), es=espana();
+  const espHTML = es.length ? `<div class="card"><h3>🇪🇸 Gastos en España</h3><p>Antes de salir y a la vuelta. No cuentan en la media ni en el total del viaje. Total: <b class="num">${eur(suma(es))}</b></p></div>` + listaPorDias(es,"") : "";
+  if(!a.length) return `<div class="vacio"><div class="gr">📊</div><p>Cuando apuntéis gastos verás aquí el resumen.</p></div>` + espHTML;
   const tot=suma(a), ef=suma(a.filter(g=>g.metodo==="efectivo")), ta=tot-ef, dias=diasViaje();
   const porCat = CATS.map(c=>({c,t:suma(a.filter(g=>g.cat===c.id))})).filter(x=>x.t>0).sort((x,y)=>y.t-x.t);
   const max = porCat[0]?.t||1;
-  const fechas=[...new Set(a.map(g=>g.fecha))].sort();
-  const ini=fechas[0], fin=fechas[fechas.length-1]>hoy()?fechas[fechas.length-1]:hoy();
-  const cols=[]; for(let f=ini; f<=fin && cols.length<120; f=sumarDias(f,1)) cols.push(f);
+  const cols=[]; for(let f=ASIA.inicio; f<=finHastaHoy(); f=sumarDias(f,1)) cols.push(f);
   const dEf = f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="efectivo")), dTa=f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="tarjeta"));
   const maxD = Math.max(1,...cols.map(f=>dEf(f)+dTa(f)));
   const caro = porDia(a).map(([f,gs])=>[f,suma(gs)]).sort((x,y)=>y[1]-x[1])[0];
-  return `<div class="card"><h3>Visión general</h3><div class="dos">
+  return `<div class="card"><h3>Visión general del viaje</h3><div class="dos">
       <div class="mini"><small>💵 Efectivo</small><b class="num">${eur(ef)}</b></div>
       <div class="mini"><small>💳 Tarjeta / móvil</small><b class="num">${eur(ta)}</b></div>
-      <div class="mini"><small>Media por día</small><b class="num">${eur(tot/dias)}</b></div>
+      <div class="mini"><small>Media por día</small><b class="num">${eur(tot/dias)}</b><small>${eurCorto(tot/dias/PERSONAS)} por persona</small></div>
       <div class="mini"><small>Día más caro</small><b class="num">${caro?eurCorto(caro[1]):"—"}</b><small>${caro?fDia(caro[0]):""}</small></div>
     </div></div>
     <div class="card"><h3>Por día</h3><div class="dias-graf">${cols.map(f=>{ const e=dEf(f), t=dTa(f); const d=aUTC(f).getUTCDate();
-        return `<div class="col" title="${fDia(f)}: ${eur(e+t)}"><i class="t" style="height:${t/maxD*100}%"></i><i style="height:${e/maxD*100}%;${t?"margin-top:-4px":""}"></i><small>${d}</small></div>`; }).join("")}</div>
+        return `<div class="col" title="${fDia(f)}: ${eur(e+t)}"><i class="t" style="height:${t/maxD*100}%"></i><i style="height:${e/maxD*100}%"></i><small>${d}</small></div>`; }).join("")}</div>
       <div class="leyenda"><span><i style="background:var(--verde-3)"></i>Efectivo</span><span><i style="background:#7c8cf8"></i>Tarjeta</span></div></div>
-    <div class="card"><h3>Por categoría</h3><div class="barras">${porCat.map(({c,t})=>`<div class="b"><div class="l"><span>${c.e} ${c.n}</span><span class="num"><b>${eur(t)}</b> · ${nf(t/tot*100,0)}%</span></div><div class="t"><i style="width:${t/max*100}%;background:${c.c}"></i></div></div>`).join("")}</div></div>`;
+    <div class="card"><h3>Por categoría</h3><div class="barras">${porCat.map(({c,t})=>`<div class="b"><div class="l"><span>${c.e} ${c.n}</span><span class="num"><b>${eur(t)}</b> · ${nf(t/tot*100,0)}%</span></div><div class="t"><i style="width:${t/max*100}%;background:${c.c}"></i></div></div>`).join("")}</div></div>`
+    + espHTML;
 }
 
 function ajustesHTML(){
@@ -419,25 +505,59 @@ function ajustesHTML(){
       <p>1 € = <b class="num">${nf(tasaDe("VND"),0)} ₫</b> · <b class="num">${nf(tasaDe("THB"),2)} ฿</b></p>
       <p style="font-size:12.5px">${TASAS.fuente==="respaldo"?"Tipo de respaldo guardado (sin conexión).":`Fuente: ${esc(TASAS.fuente)}, ${esc(TASAS.fecha)}.`} Cada gasto guarda el cambio del momento en que se apunta.</p>
       <button class="btn" id="bTasas" style="margin-top:6px">↻ Actualizar ahora</button></div>
-    <div class="card"><h3>🎯 Presupuesto diario</h3>
-      <div class="campo"><label for="aPres">Euros al día (0 = sin presupuesto)</label><input id="aPres" type="number" inputmode="decimal" min="0" step="1" value="${+AJ.presupuesto||""}" placeholder="Por ejemplo 80"></div>
-      <div class="campo"><label for="aIni">Primer día del viaje (para la media diaria)</label><input id="aIni" type="date" value="${esc(AJ.inicio||CFG.INICIO||"")}"></div>
-      <button class="btn prim full" id="bGuardarAj">Guardar</button></div>
+    <div class="card"><h3>🗓️ El viaje</h3><p>Del ${fDia(ASIA.inicio)} al ${fDia(ASIA.fin)}, ${PERSONAS} personas. Lo apuntado fuera de esas fechas va a «Gastos en España» y no cuenta en la media.</p></div>
     <div class="card"><h3>📤 Copia de seguridad</h3><p>Descarga todos los gastos en un CSV que se abre con Excel o Google Sheets.</p>
       <button class="btn full" id="bExport">Descargar CSV</button></div>
-    ${u?`<div class="card"><h3>👤 Cuenta</h3><p>${esc(u.email||"")}</p><button class="btn peligro full" id="bSalir">Cerrar sesión</button></div>`:""}`;
+    ${u?`<div class="card"><h3>👤 Cuenta</h3><p>Usuario: ${esc((u.email||"").split("@")[0])}</p><button class="btn peligro full" id="bSalir">Cerrar sesión</button></div>`:""}`;
 }
 function conectarAjustes(){
   $("#bTasas").onclick=async()=>{ toast("Actualizando…"); await actualizarTasas(); pintar(); toast(TASAS.fuente==="respaldo"?"Sin conexión: se usa el tipo guardado":"Tipo de cambio actualizado"); };
-  $("#bGuardarAj").onclick=()=>{ AJ={ presupuesto:+$("#aPres").value||0, inicio:$("#aIni").value||"" }; LS.set("gv_ajustes",AJ); toast("Ajustes guardados"); pintar(); };
   $("#bExport").onclick=exportarCSV;
   if($("#bSalir")) $("#bSalir").onclick=()=>F.signOut(auth);
 }
 function exportarCSV(){
-  const filas=[["Fecha","Pago","Categoría","Concepto","Importe","Moneda","Cambio (por 1 €)","Euros","Origen"]];
-  [...S.gastos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(g=>filas.push([g.fecha,g.metodo==="tarjeta"?"Tarjeta/móvil":"Efectivo",cat(g.cat).n,g.nota,g.importe,g.moneda,nf(g.tasa,2),g.eur.toFixed(2).replace(".",","),g.origen]));
+  const filas=[["Fecha","Dónde","Pago","Categoría","Concepto","Importe","Moneda","Cambio (por 1 €)","Euros","Origen"]];
+  [...S.gastos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(g=>filas.push([g.fecha,esEspana(g)?"España":"Viaje",g.metodo==="tarjeta"?"Tarjeta/móvil":"Efectivo",cat(g.cat).n,g.nota,g.importe,g.moneda,nf(g.tasa,2),g.eur.toFixed(2).replace(".",","),g.origen]));
+  filas.push([]); filas.push(["Cambios de moneda"]); filas.push(["Fecha","Euros","Recibido","Moneda","Lugar"]);
+  [...S.cambios].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(c=>filas.push([c.fecha,c.eur,c.recibido,c.moneda,c.lugar]));
   const csv="﻿"+filas.map(f=>f.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(";")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download=`gastos-viaje-${hoy()}.csv`; a.click();
+}
+
+/* =========================================================
+   HOJA: APUNTAR UN CAMBIO DE EUROS
+   ========================================================= */
+function abrirCambio(c){
+  const ed=!!c;
+  const x = c ? {...c} : { id:"cam_"+nuevoId(), fecha:hoy(), eur:0, moneda: hoy()>="2026-12-23"?"THB":"VND", recibido:0, lugar:"" };
+  abrirHoja(`<h2>${ed?"Editar cambio":"Cambio de euros"} <button id="cCerrar">Cerrar</button></h2>
+    <div class="dos-campos">
+      <div class="campo"><label for="cEur">Euros entregados</label><input id="cEur" inputmode="decimal" value="${x.eur||""}" placeholder="220"></div>
+      <div class="campo"><label for="cMon">Moneda</label><select id="cMon"><option value="VND">Dong ₫</option><option value="THB">Baht ฿</option></select></div>
+    </div>
+    <div class="campo"><label for="cRec">Recibido (lo que os dieron)</label><input id="cRec" inputmode="numeric" value="${x.recibido?nf(x.recibido,0):""}" placeholder="Si lo dejas vacío, se calcula al cambio de hoy"></div>
+    <div class="dos-campos">
+      <div class="campo"><label for="cFecha">Día</label><input id="cFecha" type="date" value="${esc(x.fecha)}"></div>
+      <div class="campo"><label for="cLugar">Dónde (opcional)</label><input id="cLugar" value="${esc(x.lugar)}" placeholder="Joyería Ha Trung"></div>
+    </div>
+    <button class="btn prim full" id="cGuardar" style="padding:15px;font-size:17px">${ed?"Guardar cambios":"Apuntar cambio"}</button>
+    ${ed?`<button class="btn peligro full" id="cBorrar" style="margin-top:8px">Borrar</button>`:""}`);
+  $("#cMon").value=x.moneda;
+  $("#cRec").addEventListener("input",e=>{ const n=+e.target.value.replace(/\D/g,""); e.target.value=n?nf(n,0):""; });
+  $("#cCerrar").onclick=cerrarHoja;
+  $("#cGuardar").onclick=async()=>{
+    const e=parseFloat($("#cEur").value.replace(",", "."))||0; if(!e){ toast("Escribe los euros"); return; }
+    const m=$("#cMon").value; let r=+$("#cRec").value.replace(/\D/g,""); const est=!r; if(!r) r=Math.round(e*tasaDe(m));
+    cerrarHoja(); await guardarCambio({...x, eur:e, moneda:m, recibido:r, estimado:est, fecha:$("#cFecha").value||hoy(), lugar:$("#cLugar").value.trim()});
+    toast(est?"Cambio apuntado (recibido estimado)":"Cambio apuntado");
+  };
+  if(ed) $("#cBorrar").onclick=async()=>{ cerrarHoja(); await Datos("cambios").quitar(x.id); toast("Cambio borrado",{txt:"Deshacer",fn:()=>Datos("cambios").poner(c)}); };
+}
+function pagarHotel(id){
+  const h=HOTELES.find(x=>x.id===id); if(!h) return;
+  const t=tasaDe(h.moneda);
+  guardarGasto({ id:h.id, fecha:hoy()<h.fecha?h.fecha:hoy(), importe:h.importe, moneda:h.moneda, tasa:t, eur:h.importe/t, cat:"alojamiento", nota:h.nombre, metodo:"efectivo", origen:"hotel" });
+  toast("Hotel marcado como pagado");
 }
 
 /* =========================================================
@@ -570,7 +690,7 @@ function leerRevolut(txt){
   const iFecha=col("started","fecha de inicio","completed","fecha"), iDesc=col("description","descrip"), iImp=col("amount","importe","cantidad"),
         iMon=col("currency","divisa","moneda"), iFee=col("fee","comisi"), iEst=col("state","estado"), iTipo=col("type","tipo");
   if(iFecha<0||iImp<0) throw new Error("No parece un extracto de Revolut (faltan las columnas de fecha e importe).");
-  const ini = AJ.inicio || CFG.INICIO || "";
+  const ini = CFG.INICIO || "";
   const out=[];
   for(const r of filas.slice(1)){
     const est=(r[iEst]||"").toLowerCase(); if(est && !/complet|pend/.test(est)) continue;
@@ -625,6 +745,8 @@ document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{ S.tab=b.
 $("#fab").onclick=()=>abrirGasto(null, S.tab==="tarjeta"?{metodo:"tarjeta",moneda:"EUR"}:{});
 $("#vista").addEventListener("click",e=>{
   const f=e.target.closest("[data-fcat]"); if(f){ S.filtroCat=f.dataset.fcat; pintar(); return; }
+  const ph=e.target.closest("[data-pagar-hotel]"); if(ph){ pagarHotel(ph.dataset.pagarHotel); return; }
+  const ca=e.target.closest("[data-cambio]"); if(ca){ const c=S.cambios.find(x=>x.id===ca.dataset.cambio); if(c) abrirCambio(c); return; }
   const it=e.target.closest(".item[data-id]"); if(it && !it.closest(".velo")){ const g=S.gastos.find(x=>x.id===it.dataset.id); if(g) abrirGasto(g); }
 });
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ pintar(); if(Date.now()-(+LS.get("gv_tasas_t",0))>3*3600e3){ LS.set("gv_tasas_t",Date.now()); actualizarTasas(); } } });
@@ -634,12 +756,14 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ pintar(
    ========================================================= */
 function entrarApp(){
   $("#login").classList.add("oculto"); $("#app").classList.remove("oculto");
-  Datos().escuchar();
+  Datos().escuchar(); Datos("cambios").escuchar();
 }
+// Para añadir datos desde fuera (por ejemplo, desde el navegador) una vez dentro de la app
+window.gastosApp = { gasto:g=>guardarGasto({id:nuevoId(),origen:"claude",...g}), cambio:c=>guardarCambio({id:"cam_"+nuevoId(),...c}), estado:()=>({gastos:S.gastos.length,cambios:S.cambios.length}) };
 async function subirLocales(){
   // Lo apuntado antes de tener nube se sube una sola vez al entrar
-  const locales=Local.leer(); if(!locales.length) return;
-  try{ await Nube.varios(locales.map(limpia)); LS.set("gv_gastos_subidos",locales); localStorage.removeItem("gv_gastos"); toast(`${locales.length} gastos de este móvil subidos a la nube`); }
+  const locales=Local("gastos").leer(); if(!locales.length) return;
+  try{ await Nube("gastos").varios(locales.map(limpia)); LS.set("gv_gastos_subidos",locales); localStorage.removeItem("gv_gastos"); toast(`${locales.length} gastos de este móvil subidos a la nube`); }
   catch(e){ console.error(e); }
 }
 async function inicio(){
