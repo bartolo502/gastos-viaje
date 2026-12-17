@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
-<script src="config.js?v=5"></script>
+<script src="config.js?v=6"></script>
 <style>
   :root{
     --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
@@ -169,7 +169,7 @@
   <header>
     <div class="fila-top">
       <div class="titulo">🧳 <span class="nombreViaje">Gastos del viaje</span></div>
-      <div class="chip-sync" id="chipSync">…</div>
+      <div style="display:flex;gap:6px;align-items:center"><div class="chip-sync" id="chipSync">…</div><button id="btnAjustes" aria-label="Ajustes" style="font-size:18px;background:rgba(255,255,255,.18);border-radius:99px;width:32px;height:32px">⚙️</button></div>
     </div>
     <div class="total-grande">
       <small id="lblTotal">Total del viaje</small>
@@ -192,9 +192,9 @@
   <nav class="tabs">
     <button data-tab="efectivo" class="activa"><span class="e">💵</span>Efectivo</button>
     <button data-tab="tarjeta"><span class="e">💳</span>Tarjeta</button>
+    <button data-tab="caprichos"><span class="e">✨</span>Caprichos</button>
     <button data-tab="dias"><span class="e">📅</span>Día a día</button>
     <button data-tab="resumen"><span class="e">📊</span>Resumen</button>
-    <button data-tab="ajustes"><span class="e">⚙️</span>Ajustes</button>
   </nav>
 </div>
 
@@ -277,7 +277,7 @@ const S = { gastos:[], cambios:[], tab:"efectivo", filtroCat:"", sync:"" };
 const nuevoId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const limpia = g => ({ id:g.id, fecha:g.fecha, importe:+g.importe||0, moneda:g.moneda||"VND", tasa:+g.tasa||tasaDe(g.moneda||"VND"),
   eur: g.eur!=null && g.eur!=="" ? +g.eur : (+g.importe||0)/(+g.tasa||tasaDe(g.moneda||"VND")),
-  cat:g.cat||"otros", nota:g.nota||"", metodo:g.metodo==="tarjeta"?"tarjeta":"efectivo", origen:g.origen||"manual", ref:g.ref||"", editado:+g.editado||0 });
+  cat:g.cat||"otros", nota:g.nota||"", capricho:!!g.capricho, metodo:g.metodo==="tarjeta"?"tarjeta":"efectivo", origen:g.origen||"manual", ref:g.ref||"", editado:+g.editado||0 });
 const limpiaCambio = c => ({ id:c.id, fecha:c.fecha, eur:+c.eur||0, moneda:c.moneda||"VND", recibido:+c.recibido||0, lugar:c.lugar||"", estimado:!!c.estimado, ajuste:!!c.ajuste, contado:+c.contado||0, editado:+c.editado||0 });
 const LIMPIA = { gastos:limpia, cambios:limpiaCambio };
 const esperar = ms => new Promise(r=>setTimeout(r,ms));
@@ -326,6 +326,11 @@ const previstoDia = f => (+PREVISTO[f]||0) * PERSONAS;
 const esEspana = g => g.fecha < ASIA.inicio || g.fecha > ASIA.fin;
 const viaje = () => S.gastos.filter(g=>!esEspana(g));
 const espana = () => S.gastos.filter(esEspana);
+// Caprichos (ropa, masajes…): van aparte y no cuentan en el gasto diario, pero sí salen de la cartera
+const diario = () => viaje().filter(g=>!g.capricho);
+const caprichos = () => viaje().filter(g=>g.capricho);
+// Para comparar con lo previsto no cuentan los hoteles pagados allí (el PDF los deja aparte)
+const diarioComparable = () => diario().filter(g=>g.origen!=="hotel");
 const suma = a => a.reduce((s,g)=>s+g.eur,0);
 const porDia = a => { const m={}; a.forEach(g=>(m[g.fecha] ||= []).push(g)); return Object.entries(m).sort((x,y)=>y[0].localeCompare(x[0])); };
 const finHastaHoy = () => { const h=hoy(); return h<ASIA.inicio ? ASIA.inicio : h>ASIA.fin ? ASIA.fin : h; };
@@ -346,10 +351,10 @@ function cartera(m){
    PINTAR
    ========================================================= */
 function pintarCabecera(){
-  const v=viaje(), total=suma(v), h=hoy(), dHoy=suma(v.filter(g=>g.fecha===h)), dias=diasViaje();
+  const v=diario(), total=suma(v), h=hoy(), dHoy=suma(v.filter(g=>g.fecha===h)), dias=diasViaje();
   $("#totalEur").textContent=eur(total);
-  const es=suma(espana());
-  $("#lblTotal").textContent = es ? `Total en el viaje · España aparte: ${eurCorto(es)}` : "Total en el viaje";
+  const es=suma(espana()), ca=suma(caprichos());
+  $("#lblTotal").textContent = "Gasto del viaje" + (ca?` · caprichos aparte: ${eurCorto(ca)}`:"") + (es?` · España: ${eurCorto(es)}`:"");
   $("#kHoy").textContent=eurCorto(dHoy);
   $("#kMedia").textContent=eurCorto(total/dias);
   $("#kDias").textContent=`${dias} / ${difDias(ASIA.inicio,ASIA.fin)+1}`;
@@ -368,7 +373,7 @@ function pintarCabecera(){
 function itemHTML(g){
   const c=cat(g.cat);
   const sub = g.moneda!=="EUR" ? enMoneda(g.importe,g.moneda) : (g.metodo==="tarjeta"?"Tarjeta":"");
-  const etiq = g.origen==="revolut" ? '<span class="tag">Revolut</span>' : g.origen==="hotel" ? '<span class="tag">Hotel</span>' : "";
+  const etiq = (g.capricho && S.tab!=="caprichos" ? '<span class="tag" style="background:#fdf2ff;color:#a21caf">capricho</span>' : "") + (g.origen==="revolut" ? '<span class="tag">Revolut</span>' : g.origen==="hotel" ? '<span class="tag">Hotel</span>' : "");
   return `<button class="item" data-id="${esc(g.id)}">
     <span class="ico" style="background:${c.c}1f">${c.e}</span>
     <span class="med"><b>${esc(g.nota||c.n)}${etiq}</b><small>${esc(c.n)}${g.metodo==="tarjeta"&&esEspana(g)?" · tarjeta":""}</small></span>
@@ -427,12 +432,12 @@ function hotelesHTML(){
 function diaADiaHTML(){
   const h=hoy(), dias=[]; for(let f=ASIA.inicio; f<=ASIA.fin; f=sumarDias(f,1)) dias.push(f);
   const pasados=dias.filter(f=>f<=h);
-  const prevAc=pasados.reduce((s,f)=>s+previstoDia(f),0), realAc=suma(viaje().filter(g=>g.fecha<=h));
+  const prevAc=pasados.reduce((s,f)=>s+previstoDia(f),0), realAc=suma(diarioComparable().filter(g=>g.fecha<=h));
   const dif=realAc-prevAc, totPrev=dias.reduce((s,f)=>s+previstoDia(f),0);
   const hotelDe = f => HOTELES.find(x=>x.fecha===f);
-  const maxV=Math.max(1,...dias.map(f=>Math.max(previstoDia(f), suma(viaje().filter(g=>g.fecha===f)))));
+  const maxV=Math.max(1,...dias.map(f=>Math.max(previstoDia(f), suma(diarioComparable().filter(g=>g.fecha===f)))));
   const filas=dias.map(f=>{
-    const p=previstoDia(f), gs=viaje().filter(g=>g.fecha===f), r=suma(gs), fut=f>h, d=r-p, ho=hotelDe(f);
+    const p=previstoDia(f), gs=diarioComparable().filter(g=>g.fecha===f), r=suma(gs), fut=f>h, d=r-p, ho=hotelDe(f);
     const color = fut ? "var(--gris)" : d>0 ? "var(--rojo)" : "var(--verde)";
     return `<div style="padding:11px 14px;border-top:1px solid var(--linea);${fut?"opacity:.6":""}${f===h?";background:#f3faf8":""}">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
@@ -447,7 +452,7 @@ function diaADiaHTML(){
       <div class="dos"><div class="mini"><small>Previsto hasta hoy</small><b class="num">${eur(prevAc)}</b></div>
       <div class="mini"><small>Gastado hasta hoy</small><b class="num">${eur(realAc)}</b></div></div>
       <p style="margin-top:10px;font-size:15px;color:${dif>0?"var(--rojo)":"var(--verde)"};font-weight:700">${dif>0?`Vais ${eur(dif)} por encima de lo previsto`:`Vais ${eur(-dif)} por debajo de lo previsto 👏`}</p>
-      <p style="font-size:12.5px">Previsto del PDF para ${PERSONAS} personas, sin los hoteles ya pagados. Total previsto del viaje: ${eur(totPrev)}.</p></div>
+      <p style="font-size:12.5px">Previsto del PDF para ${PERSONAS} personas. No cuentan los hoteles ni los caprichos. Total previsto del viaje: ${eur(totPrev)}.</p></div>
     ${hotelesHTML()}
     <div class="lista" style="margin-bottom:12px">${filas}</div>`;
 }
@@ -459,17 +464,26 @@ function pintar(){
   const v=$("#vista");
   const aviso = MODO_LOCAL ? `<div class="aviso">📱 De momento los gastos se guardan solo en este móvil. En cuanto se conecte la nube se suben solos.</div>` : "";
   if(S.tab==="efectivo"){
-    const base=viaje().filter(g=>g.metodo==="efectivo");
+    const base=diario().filter(g=>g.metodo==="efectivo");
     const lista=base.filter(g=>!S.filtroCat||g.cat===S.filtroCat);
     v.innerHTML = aviso + carteraHTML() + filtroHTML(base) + listaPorDias(lista, `<div class="vacio"><div class="gr">💵</div><p><b>Aún no hay gastos en efectivo</b></p><p>Pulsa <b>+</b> y apunta lo que pagáis en dongs. Se pasa solo a euros.</p></div>`);
   } else if(S.tab==="tarjeta"){
-    const lista=viaje().filter(g=>g.metodo==="tarjeta");
+    const lista=diario().filter(g=>g.metodo==="tarjeta");
     v.innerHTML = aviso + `<div class="card"><h3>💳 Pagado con tarjeta o móvil</h3>
       <p>Revolut, Grab y todo lo que no sea efectivo. Total: <b class="num">${eur(suma(lista))}</b></p>
       <div class="fila-btn" style="margin-top:10px"><button class="btn" id="bImportar">⬆️ Importar de Revolut</button><button class="btn" id="bNuevaT">+ Añadir pago</button></div></div>`
       + listaPorDias(lista, `<div class="vacio"><div class="gr">💳</div><p>Aquí irán los pagos con Revolut y Grab.</p><p>Puedes importar el extracto de Revolut (CSV) o añadirlos a mano.</p></div>`);
     $("#bImportar").onclick=abrirImportar;
     $("#bNuevaT").onclick=()=>abrirGasto(null,{metodo:"tarjeta",moneda:"EUR"});
+  } else if(S.tab==="caprichos"){
+    const lista=caprichos();
+    const porCatC = CATS.map(c=>({c,t:suma(lista.filter(g=>g.cat===c.id))})).filter(x=>x.t>0).sort((x,y)=>y.t-x.t);
+    v.innerHTML = aviso + `<div class="card"><h3>✨ Caprichos</h3>
+      <p>Ropa, masajes y demás extras. Van aparte: no cuentan en el gasto diario ni en la media, pero el efectivo sí sale de la cartera.</p>
+      <p style="font-size:15px;color:var(--texto)">Total: <b class="num" style="font-size:20px">${eur(suma(lista))}</b>${porCatC.length>1?" · "+porCatC.map(({c,t})=>`${c.e} ${eurCorto(t)}`).join(" · "):""}</p>
+      <button class="btn prim full" id="bNuevoCap" style="margin-top:8px">+ Añadir capricho</button></div>`
+      + listaPorDias(lista, `<div class="vacio"><div class="gr">✨</div><p>Aquí irán los caprichos del viaje.</p><p>También puedes marcar cualquier gasto como capricho al apuntarlo.</p></div>`);
+    $("#bNuevoCap").onclick=()=>abrirGasto(null,{capricho:true});
   } else if(S.tab==="dias"){
     v.innerHTML = aviso + diaADiaHTML();
   } else if(S.tab==="resumen"){
@@ -482,7 +496,7 @@ function pintar(){
 }
 
 function resumenHTML(){
-  const a=viaje(), es=espana();
+  const a=diario(), es=espana(), cp=caprichos();
   const espHTML = es.length ? `<div class="card"><h3>🇪🇸 Gastos en España</h3><p>Antes de salir y a la vuelta. No cuentan en la media ni en el total del viaje. Total: <b class="num">${eur(suma(es))}</b></p></div>` + listaPorDias(es,"") : "";
   if(!a.length) return `<div class="vacio"><div class="gr">📊</div><p>Cuando apuntéis gastos verás aquí el resumen.</p></div>` + espHTML;
   const tot=suma(a), ef=suma(a.filter(g=>g.metodo==="efectivo")), ta=tot-ef, dias=diasViaje();
@@ -502,7 +516,7 @@ function resumenHTML(){
         return `<div class="col" title="${fDia(f)}: ${eur(e+t)}"><i class="t" style="height:${t/maxD*100}%"></i><i style="height:${e/maxD*100}%"></i><small>${d}</small></div>`; }).join("")}</div>
       <div class="leyenda"><span><i style="background:var(--verde-3)"></i>Efectivo</span><span><i style="background:#7c8cf8"></i>Tarjeta</span></div></div>
     <div class="card"><h3>Por categoría</h3><div class="barras">${porCat.map(({c,t})=>`<div class="b"><div class="l"><span>${c.e} ${c.n}</span><span class="num"><b>${eur(t)}</b> · ${nf(t/tot*100,0)}%</span></div><div class="t"><i style="width:${t/max*100}%;background:${c.c}"></i></div></div>`).join("")}</div></div>`
-    + espHTML;
+    + (cp.length?`<div class="card"><h3>✨ Caprichos aparte</h3><p>No cuentan en la media. Total: <b class="num">${eur(suma(cp))}</b></p></div>`:"") + espHTML;
 }
 
 function ajustesHTML(){
@@ -522,8 +536,8 @@ function conectarAjustes(){
   if($("#bSalir")) $("#bSalir").onclick=()=>F.signOut(auth);
 }
 function exportarCSV(){
-  const filas=[["Fecha","Dónde","Pago","Categoría","Concepto","Importe","Moneda","Cambio (por 1 €)","Euros","Origen"]];
-  [...S.gastos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(g=>filas.push([g.fecha,esEspana(g)?"España":"Viaje",g.metodo==="tarjeta"?"Tarjeta/móvil":"Efectivo",cat(g.cat).n,g.nota,g.importe,g.moneda,nf(g.tasa,2),g.eur.toFixed(2).replace(".",","),g.origen]));
+  const filas=[["Fecha","Dónde","Capricho","Pago","Categoría","Concepto","Importe","Moneda","Cambio (por 1 €)","Euros","Origen"]];
+  [...S.gastos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(g=>filas.push([g.fecha,esEspana(g)?"España":"Viaje",g.capricho?"Sí":"",g.metodo==="tarjeta"?"Tarjeta/móvil":"Efectivo",cat(g.cat).n,g.nota,g.importe,g.moneda,nf(g.tasa,2),g.eur.toFixed(2).replace(".",","),g.origen]));
   filas.push([]); filas.push(["Cambios de moneda"]); filas.push(["Fecha","Euros","Recibido","Moneda","Lugar"]);
   [...S.cambios].sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(c=>filas.push([c.fecha,c.eur,c.recibido,c.moneda,c.lugar]));
   const csv="﻿"+filas.map(f=>f.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(";")).join("\n");
@@ -613,7 +627,7 @@ const ultimaMoneda = () => LS.get("gv_moneda","VND");
 
 function abrirGasto(g, pre={}){
   const ed = !!g;
-  const x = g ? {...g} : { id:nuevoId(), fecha:hoy(), importe:0, moneda:pre.moneda||ultimaMoneda(), cat:"comida", nota:"", metodo:pre.metodo||"efectivo", origen:"manual" };
+  const x = g ? {...g} : { id:nuevoId(), fecha:hoy(), importe:0, moneda:pre.moneda||ultimaMoneda(), cat:pre.capricho?"compras":"comida", nota:"", metodo:pre.metodo||"efectivo", origen:"manual", capricho:!!pre.capricho };
   if(!ed && x.metodo==="tarjeta") x.cat="transporte";
   const v=abrirHoja(`
     <h2>${ed?"Editar gasto":"Nuevo gasto"} <button id="hCerrar">Cerrar</button></h2>
@@ -627,6 +641,7 @@ function abrirGasto(g, pre={}){
       <div class="campo"><label for="hFecha">Día</label><input id="hFecha" type="date" value="${esc(x.fecha)}"></div>
       <div class="campo"><label>Pago</label><div class="pago" id="hPago"><button data-p="efectivo">💵 Efectivo</button><button data-p="tarjeta">💳 Tarjeta</button></div></div>
     </div>
+    <button type="button" id="hCap" class="pago" style="width:100%;margin:0 0 12px;padding:0"><span style="flex:1;display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-radius:13px;border:1.5px solid var(--linea);font-weight:600;font-size:14.5px"><span>✨ Es un capricho <small style="font-weight:400;color:var(--gris)">(no cuenta en el gasto diario)</small></span><span id="hCapSw" style="font-size:20px"></span></span></button>
     <button class="btn prim full" id="hGuardar" style="padding:15px;font-size:17px">${ed?"Guardar cambios":"Añadir gasto"}</button>
     ${ed?`<button class="btn peligro full" id="hBorrar" style="margin-top:8px">Borrar gasto</button>`:""}
     <div class="nota-tasa" id="hTasa"></div>`);
@@ -640,6 +655,7 @@ function abrirGasto(g, pre={}){
     v.querySelectorAll("#hMon button").forEach(b=>b.classList.toggle("activa",b.dataset.m===m));
     v.querySelectorAll("#hCats button").forEach(b=>b.classList.toggle("activa",b.dataset.c===x.cat));
     v.querySelectorAll("#hPago button").forEach(b=>b.classList.toggle("activa",b.dataset.p===x.metodo));
+    $("#hCapSw").textContent = x.capricho ? "✅" : "⬜"; $("#hCap").firstElementChild.style.borderColor = x.capricho ? "var(--verde)" : "var(--linea)"; $("#hCap").firstElementChild.style.background = x.capricho ? "var(--verde-2)" : "";
     $("#hSim").textContent=MONEDAS[m].sim;
     ajustarImporte();
     inp.inputMode = MONEDAS[m].dec ? "decimal" : "numeric";
@@ -674,6 +690,7 @@ function abrirGasto(g, pre={}){
   $("#hMon").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.moneda=b.dataset.m; tasa=tasaDe(x.moneda); inp.value=""; refrescar(); inp.focus(); });
   $("#hCats").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.cat=b.dataset.c; refrescar(); });
   $("#hPago").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; x.metodo=b.dataset.p; refrescar(); });
+  $("#hCap").onclick=()=>{ x.capricho=!x.capricho; refrescar(); };
   $("#hCerrar").onclick=cerrarHoja;
   $("#hGuardar").onclick=async()=>{
     const n=parse(); if(!n){ inp.focus(); toast("Escribe el importe"); return; }
@@ -682,7 +699,7 @@ function abrirGasto(g, pre={}){
     LS.set("gv_moneda", x.moneda);
     cerrarHoja();
     await guardarGasto(g2);
-    if(S.tab!=="efectivo" && S.tab!=="tarjeta") S.tab = g2.metodo;
+    if(g2.capricho) S.tab="caprichos"; else if(S.tab!=="efectivo" && S.tab!=="tarjeta") S.tab = g2.metodo;
     toast(ed?"Cambios guardados":`Añadido: ${eurCorto(g2.eur)}`);
   };
   if(ed) $("#hBorrar").onclick=async()=>{
@@ -784,7 +801,8 @@ function abrirImportar(){
    EVENTOS
    ========================================================= */
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>{ S.tab=b.dataset.tab; S.filtroCat=""; pintar(); scrollTo(0,0); });
-$("#fab").onclick=()=>abrirGasto(null, S.tab==="tarjeta"?{metodo:"tarjeta",moneda:"EUR"}:{});
+$("#fab").onclick=()=>abrirGasto(null, S.tab==="tarjeta"?{metodo:"tarjeta",moneda:"EUR"}:S.tab==="caprichos"?{capricho:true}:{});
+$("#btnAjustes").onclick=()=>{ S.tab="ajustes"; pintar(); scrollTo(0,0); };
 $("#vista").addEventListener("click",e=>{
   const f=e.target.closest("[data-fcat]"); if(f){ S.filtroCat=f.dataset.fcat; pintar(); return; }
   const ph=e.target.closest("[data-pagar-hotel]"); if(ph){ pagarHotel(ph.dataset.pagarHotel); return; }
@@ -809,7 +827,7 @@ async function subirLocales(){
   catch(e){ console.error(e); }
 }
 async function inicio(){
-  document.querySelectorAll(".nombreViaje").forEach(e=>e.textContent="Gastos · "+CFG.NOMBRE);
+  document.querySelectorAll(".nombreViaje").forEach(e=>e.textContent=CFG.NOMBRE);
   LS.set("gv_tasas_t",Date.now()); actualizarTasas();
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
   if(MODO_LOCAL) return entrarApp();
