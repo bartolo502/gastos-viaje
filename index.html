@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
-<script src="config.js?v=7"></script>
+<script src="config.js?v=8"></script>
 <style>
   :root{
     --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
@@ -103,10 +103,10 @@
   .mini b{font-size:18px}
 
   /* Hoja inferior */
-  .velo{position:fixed;inset:0;background:rgba(10,25,20,.4);z-index:10;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
+  .velo{position:fixed;left:0;right:0;top:0;bottom:0;padding-top:calc(env(safe-area-inset-top) + 12px);background:rgba(10,25,20,.4);z-index:10;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
   @keyframes fade{from{opacity:0}}
   @keyframes sube{from{transform:translateY(40px);opacity:.5}}
-  .hoja{background:var(--blanco);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:10px 18px calc(env(safe-area-inset-bottom) + 18px);max-height:94vh;overflow:auto;animation:sube .2s}
+  .hoja{background:var(--blanco);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:10px 18px calc(env(safe-area-inset-bottom) + 18px);max-height:calc(100dvh - env(safe-area-inset-top) - 12px);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;animation:sube .2s}
   .asa{width:42px;height:5px;background:#d5dcda;border-radius:9px;margin:2px auto 10px}
   .hoja h2{margin:0 0 12px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
   .hoja h2 button{font-size:15px;color:var(--gris);font-weight:500}
@@ -620,8 +620,16 @@ function abrirHoja(html){
   const v=document.createElement("div"); v.className="velo";
   v.innerHTML=`<div class="hoja" role="dialog"><div class="asa"></div>${html}</div>`;
   v.addEventListener("click",e=>{ if(e.target===v) cerrarHoja(); });
-  document.body.appendChild(v); return v;
+  document.body.appendChild(v); ajustarVelo(); return v;
 }
+// En iPhone, al abrir el teclado la pantalla visible encoge pero la página no:
+// pegamos el fondo y la hoja a la zona visible para que no se corte por arriba.
+function ajustarVelo(){
+  const v=document.querySelector(".velo"), vv=window.visualViewport; if(!v||!vv) return;
+  v.style.top=vv.offsetTop+"px"; v.style.height=vv.height+"px"; v.style.bottom="auto";
+  const h=v.querySelector(".hoja"); if(h) h.style.maxHeight=(vv.height-12)+"px";
+}
+if(window.visualViewport){ visualViewport.addEventListener("resize",ajustarVelo); visualViewport.addEventListener("scroll",ajustarVelo); }
 function cerrarHoja(){ document.querySelectorAll(".velo").forEach(x=>x.remove()); }
 const ultimaMoneda = () => LS.get("gv_moneda","VND");
 
@@ -706,7 +714,7 @@ function abrirGasto(g, pre={}){
     toast("Gasto borrado",{txt:"Deshacer",fn:()=>Datos().poner(copia)});
   };
   refrescar();
-  if(!ed) setTimeout(()=>inp.focus(),250);
+  if(!ed) setTimeout(()=>{ inp.focus({preventScroll:true}); setTimeout(()=>{ ajustarVelo(); const h=document.querySelector(".hoja"); if(h) h.scrollTop=0; },400); },250);
 }
 
 /* =========================================================
