@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
-<script src="config.js?v=6"></script>
+<script src="config.js?v=7"></script>
 <style>
   :root{
     --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
@@ -113,11 +113,11 @@
   .monedas{display:flex;background:#eef2f1;border-radius:12px;padding:3px;gap:3px}
   .monedas button{flex:1;padding:7px 0;border-radius:10px;font-weight:600;font-size:14px;color:var(--gris)}
   .monedas button.activa{background:#fff;color:var(--texto);box-shadow:0 1px 3px rgba(0,0,0,.1)}
-  .importe{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:16px 0 2px}
-  .importe{max-width:100%;overflow:hidden}
-  .importe input{border:0;outline:0;text-align:center;font-size:42px;font-weight:800;width:1.2em;min-width:0;background:transparent;padding:0 2px;font-variant-numeric:tabular-nums;font-family:inherit}
-  .importe .medir{position:absolute;visibility:hidden;white-space:pre;font-weight:800;font-variant-numeric:tabular-nums;padding:0 2px}
-  .importe .sim{font-size:26px;font-weight:700;color:var(--gris)}
+  /* El importe ocupa todo el ancho y la letra se reduce para que siempre quepa (también en iPhone) */
+  .importe{position:relative;margin:16px 0 2px;text-align:center}
+  .importe input{display:block;width:100%;box-sizing:border-box;border:0;outline:0;text-align:center;font-size:42px;font-weight:800;background:transparent;padding:0;margin:0;font-variant-numeric:tabular-nums;font-family:inherit;-webkit-appearance:none;appearance:none;border-radius:0;text-indent:0}
+  .importe .medir{position:absolute;left:0;top:0;visibility:hidden;white-space:pre;font-weight:800;font-variant-numeric:tabular-nums}
+  .importe .sim{display:block;font-size:15px;font-weight:700;color:var(--gris);margin-top:-2px}
   .equiv{text-align:center;color:var(--verde);font-weight:700;font-size:17px;min-height:24px}
   .atajos{display:flex;gap:6px;justify-content:center;margin:10px 0 14px;flex-wrap:wrap}
   .atajos button{background:#eef2f1;border-radius:10px;padding:6px 11px;font-size:13.5px;font-weight:600}
@@ -656,7 +656,7 @@ function abrirGasto(g, pre={}){
     v.querySelectorAll("#hCats button").forEach(b=>b.classList.toggle("activa",b.dataset.c===x.cat));
     v.querySelectorAll("#hPago button").forEach(b=>b.classList.toggle("activa",b.dataset.p===x.metodo));
     $("#hCapSw").textContent = x.capricho ? "✅" : "⬜"; $("#hCap").firstElementChild.style.borderColor = x.capricho ? "var(--verde)" : "var(--linea)"; $("#hCap").firstElementChild.style.background = x.capricho ? "var(--verde-2)" : "";
-    $("#hSim").textContent=MONEDAS[m].sim;
+    $("#hSim").textContent={VND:"dong (₫)",THB:"baht (฿)",EUR:"euros (€)"}[m];
     ajustarImporte();
     inp.inputMode = MONEDAS[m].dec ? "decimal" : "numeric";
     $("#hEq").textContent = m==="EUR" ? "" : (n ? "≈ "+eur(n/tasa) : "");
@@ -665,12 +665,10 @@ function abrirGasto(g, pre={}){
   };
   // El importe siempre cabe entero: se mide el texto y se reduce la letra si hace falta
   const ajustarImporte = () => {
-    const med=$("#hMedir"), cont=inp.parentElement, sim=$("#hSim");
-    const libre = cont.clientWidth - sim.offsetWidth - 14;
-    let fs=42; med.textContent = inp.value || "0";
-    for(; fs>20; fs-=2){ med.style.fontSize=fs+"px"; if(med.offsetWidth<=libre) break; }
-    inp.style.fontSize=fs+"px"; med.style.fontSize=fs+"px";
-    inp.style.width=(med.offsetWidth+6)+"px";
+    const med=$("#hMedir"), libre=inp.clientWidth-24;
+    med.textContent = inp.value || "0";
+    let fs=42; for(; fs>18; fs-=2){ med.style.fontSize=fs+"px"; if(med.offsetWidth<=libre) break; }
+    inp.style.fontSize=fs+"px";
   };
   inp.value = fmtInput(x.importe);
   inp.addEventListener("input",()=>{

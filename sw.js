@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin conexión. Siempre intenta la red primero.
-const C="gastos-v5";
+const C="gastos-v6";
 self.addEventListener("install",e=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",e=>{
