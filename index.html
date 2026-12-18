@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
-<script src="config.js?v=9"></script>
+<script src="config.js?v=10"></script>
 <style>
   :root{
     --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
@@ -34,6 +34,8 @@
   .total-grande{margin-top:14px}
   .total-grande small{opacity:.85;font-size:13px}
   .total-grande .cifra{font-size:40px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+  .total-real{margin-top:8px;background:rgba(255,255,255,.16);border-radius:12px;padding:7px 11px;font-size:13.5px;display:inline-block}
+  .total-real b{font-size:15px}
   .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
   .kpi{background:rgba(255,255,255,.14);border-radius:14px;padding:9px 10px}
   .kpi small{display:block;font-size:11.5px;opacity:.85}
@@ -176,6 +178,7 @@
     <div class="total-grande">
       <small id="lblTotal">Total del viaje</small>
       <div class="cifra num" id="totalEur">0 €</div>
+      <div class="total-real" id="totalReal"></div>
     </div>
     <div class="kpis">
       <div class="kpi"><small>Hoy</small><b class="num" id="kHoy">0 €</b></div>
@@ -356,7 +359,10 @@ function pintarCabecera(){
   const v=diario(), total=suma(v), h=hoy(), dHoy=suma(v.filter(g=>g.fecha===h)), dias=diasViaje();
   $("#totalEur").textContent=eur(total);
   const es=suma(espana()), ca=suma(caprichos());
-  $("#lblTotal").textContent = "Gasto del viaje" + (ca?` · caprichos aparte: ${eurCorto(ca)}`:"") + (es?` · España: ${eurCorto(es)}`:"");
+  $("#lblTotal").textContent = "Gasto diario del viaje (sin caprichos)";
+  // Total real: todo lo gastado, venga de donde venga
+  const real=suma(viaje());
+  $("#totalReal").innerHTML = `💰 Total real gastado: <b class="num">${eur(real)}</b>${ca?` <span style="opacity:.85">(incl. ${eurCorto(ca)} de caprichos)</span>`:""}${es?`<br><span style="opacity:.85">Con España: <b class="num">${eur(real+es)}</b></span>`:""}`;
   $("#kHoy").textContent=eurCorto(dHoy);
   $("#kMedia").textContent=eurCorto(total/dias);
   $("#kDias").textContent=`${dias} / ${difDias(ASIA.inicio,ASIA.fin)+1}`;
@@ -508,7 +514,13 @@ function resumenHTML(){
   const dEf = f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="efectivo")), dTa=f=>suma(a.filter(g=>g.fecha===f&&g.metodo==="tarjeta"));
   const maxD = Math.max(1,...cols.map(f=>dEf(f)+dTa(f)));
   const caro = porDia(a).map(([f,gs])=>[f,suma(gs)]).sort((x,y)=>y[1]-x[1])[0];
-  return `<div class="card"><h3>Visión general del viaje</h3><div class="dos">
+  const real=suma(viaje()), totEs=suma(es);
+  const filaR=(t,v,b)=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--linea)${b?";font-weight:800;font-size:17px":""}"><span>${t}</span><span class="num">${eur(v)}</span></div>`;
+  return `<div class="card"><h3>💰 Total real gastado</h3>
+      ${filaR("Gasto diario (efectivo y tarjeta)",tot)}${filaR("✨ Caprichos",suma(cp))}${filaR("Total en el viaje",real,true)}
+      ${totEs?filaR("🇪🇸 Gastos en España",totEs)+filaR("Total con España",real+totEs,true):""}
+      <p style="font-size:12.5px">Los hoteles pagados allí van dentro del gasto diario.</p></div>
+    <div class="card"><h3>Visión general del viaje</h3><div class="dos">
       <div class="mini"><small>💵 Efectivo</small><b class="num">${eur(ef)}</b></div>
       <div class="mini"><small>💳 Tarjeta / móvil</small><b class="num">${eur(ta)}</b></div>
       <div class="mini"><small>Media por día</small><b class="num">${eur(tot/dias)}</b><small>${eurCorto(tot/dias/PERSONAS)} por persona</small></div>
