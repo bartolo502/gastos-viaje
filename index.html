@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
-<script src="config.js?v=11"></script>
+<script src="config.js?v=12"></script>
 <style>
   :root{
     --verde:#0f766e; --verde-2:#e6f4f1; --verde-3:#14b8a6;
@@ -178,7 +178,8 @@
     <div class="total-grande">
       <small id="lblTotal">Total del viaje</small>
       <div class="cifra num" id="totalEur">0 €</div>
-      <div class="total-real" id="totalReal"></div>
+      <div class="total-real" id="totalReal"></div><br>
+      <div class="total-real" id="totalPersona"></div>
     </div>
     <div class="kpis">
       <div class="kpi"><small>Hoy</small><b class="num" id="kHoy">0 €</b></div>
@@ -363,6 +364,7 @@ function pintarCabecera(){
   // Total real: todo lo gastado, venga de donde venga
   const real=suma(viaje());
   const partes=[ca?`${eurCorto(ca)} caprichos`:"", es?`${eurCorto(es)} España`:""].filter(Boolean).join(" y ");
+  $("#totalPersona").innerHTML = `👤 Por persona: <b class="num">${eur((real+es)/PERSONAS)}</b>`;
   $("#totalReal").innerHTML = `💰 Total real gastado: <b class="num">${eur(real+es)}</b>${partes?` <span style="opacity:.85">(incl. ${partes})</span>`:""}`;
   $("#kHoy").textContent=eurCorto(dHoy);
   $("#kMedia").textContent=eurCorto(total/dias);
@@ -518,7 +520,7 @@ function resumenHTML(){
   const real=suma(viaje()), totEs=suma(es);
   const filaR=(t,v,b)=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--linea)${b?";font-weight:800;font-size:17px":""}"><span>${t}</span><span class="num">${eur(v)}</span></div>`;
   return `<div class="card"><h3>💰 Total real gastado</h3>
-      ${filaR("Gasto diario (efectivo y tarjeta)",tot)}${filaR("✨ Caprichos",suma(cp))}${totEs?filaR("🇪🇸 Gastos en España",totEs):""}${filaR("Total real",real+totEs,true)}
+      ${filaR("Gasto diario (efectivo y tarjeta)",tot)}${filaR("✨ Caprichos",suma(cp))}${totEs?filaR("🇪🇸 Gastos en España",totEs):""}${filaR("Total real",real+totEs,true)}${filaR("👤 Por persona (entre "+PERSONAS+")",(real+totEs)/PERSONAS,true)}
       <p style="font-size:12.5px">Los hoteles pagados allí van dentro del gasto diario.</p></div>
     <div class="card"><h3>Visión general del viaje</h3><div class="dos">
       <div class="mini"><small>💵 Efectivo</small><b class="num">${eur(ef)}</b></div>
